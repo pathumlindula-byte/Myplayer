@@ -1,9 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.ZenoPlayer" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <style name="Theme.ZenoPlayer" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:windowBackground">#FF050D08</item>
-        <item name="android:windowLightStatusBar">false</item>
     </style>
+
+    <style name="Theme.MyVideoPlayer" parent="Theme.ZenoPlayer" />
 </resources>
