@@ -1,5 +1,6 @@
 package com.example.myvideoplayer
 
+import android.app.Activity
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -185,6 +186,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyOpenTransition()
         enableFullScreenImmersion()
         setContentView(R.layout.activity_player)
 
@@ -201,7 +203,7 @@ class PlayerActivity : AppCompatActivity() {
                 if (isControlsLocked) {
                     showCenterFeedback("Locked")
                 } else {
-                    finish()
+                    finishWithTransition()
                 }
             }
         })
@@ -220,6 +222,47 @@ class PlayerActivity : AppCompatActivity() {
             showEmptyPrompt(true)
             animatePlayerEnterOnce()
         }
+    }
+
+    private fun applyOpenTransition() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(
+                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    android.R.anim.fade_in,
+                    android.R.anim.fade_out
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun finishWithTransition() {
+        playerRoot?.animate()?.cancel()
+        playerRoot?.animate()
+            ?.alpha(0f)
+            ?.setDuration(140L)
+            ?.setInterpolator(AccelerateDecelerateInterpolator())
+            ?.withEndAction {
+                finish()
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        overrideActivityTransition(
+                            Activity.OVERRIDE_TRANSITION_CLOSE,
+                            android.R.anim.fade_in,
+                            android.R.anim.fade_out
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            ?.start() ?: finish()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -409,6 +452,20 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun animateVideoSwitch(direction: Int) {
+        val targetView: View = playerView.videoSurfaceView ?: playerView
+        val offset = if (direction >= 0) 60f else -60f
+        targetView.animate().cancel()
+        targetView.translationX = offset
+        targetView.alpha = 0.4f
+        targetView.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(200L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .start()
+    }
+
     private fun animateControlsVisibility(show: Boolean) {
         controlsOverlay.animate().cancel()
         controlsTopGroup?.animate()?.cancel()
@@ -461,7 +518,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateProgress()
                 if (playbackState == Player.STATE_ENDED && currentIndex + 1 < playlistUris.size) {
-                    playAtIndex(currentIndex + 1)
+                    playAtIndex(currentIndex + 1, direction = 1)
                 }
             }
 
@@ -536,7 +593,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupListeners() {
-        btnBack?.setOnClickListener { finish() }
+        btnBack?.setOnClickListener { finishWithTransition() }
 
         btnOpenVideo?.setOnClickListener {
             pickVideoLauncher.launch("video/*")
@@ -705,7 +762,7 @@ class PlayerActivity : AppCompatActivity() {
 
         btnPrev?.setOnClickListener {
             if (playlistUris.isNotEmpty() && currentIndex > 0) {
-                playAtIndex(currentIndex - 1)
+                playAtIndex(currentIndex - 1, direction = -1)
             } else {
                 player?.seekTo(0L)
                 showCenterFeedback("Restart")
@@ -715,7 +772,7 @@ class PlayerActivity : AppCompatActivity() {
 
         val nextAction = View.OnClickListener {
             if (playlistUris.isNotEmpty() && currentIndex + 1 < playlistUris.size) {
-                playAtIndex(currentIndex + 1)
+                playAtIndex(currentIndex + 1, direction = 1)
             } else {
                 showCenterFeedback("Last Video")
             }
@@ -863,8 +920,9 @@ class PlayerActivity : AppCompatActivity() {
         })
     }
 
-    private fun playAtIndex(index: Int) {
+    private fun playAtIndex(index: Int, direction: Int = 0) {
         if (index !in playlistUris.indices) return
+        val shouldAnimateSwitch = currentIndex != -1 && currentIndex != index && direction != 0
         currentIndex = index
         val uri = playlistUris[index]
         subtitleCues = emptyList()
@@ -877,6 +935,9 @@ class PlayerActivity : AppCompatActivity() {
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
             playWhenReady = true
+        }
+        if (shouldAnimateSwitch) {
+            animateVideoSwitch(direction)
         }
         setControlsVisible(true, animate = !hasPlayedEnterAnimation)
         animatePlayerEnterOnce()
