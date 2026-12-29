@@ -13,22 +13,24 @@ class SplashActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var launchedMain = false
+    private var splashLogo: View? = null
 
     private val goMainRunnable = Runnable {
-        if (launchedMain || isFinishing || isDestroyed) return@Runnable
-        launchedMain = true
-
-        startActivity(Intent(this, MainActivity::class.java))
-        applyLaunchTransition()
-        finish()
+        openMainNow()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_splash)
 
-        val logo = findViewById<View>(R.id.splashLogo)
-        logo?.apply {
+        try {
+            setContentView(R.layout.activity_splash)
+        } catch (_: Throwable) {
+            openMainNow()
+            return
+        }
+
+        splashLogo = findViewById(R.id.splashLogo)
+        splashLogo?.apply {
             alpha = 0f
             scaleX = 0.90f
             scaleY = 0.90f
@@ -43,6 +45,19 @@ class SplashActivity : AppCompatActivity() {
         handler.postDelayed(goMainRunnable, 1150L)
     }
 
+    private fun openMainNow() {
+        if (launchedMain || isFinishing || isDestroyed) return
+        launchedMain = true
+
+        try {
+            startActivity(Intent(this, MainActivity::class.java))
+            applyLaunchTransition()
+        } catch (_: Throwable) {
+        } finally {
+            finish()
+        }
+    }
+
     private fun applyLaunchTransition() {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -55,13 +70,13 @@ class SplashActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(goMainRunnable)
-        findViewById<View>(R.id.splashLogo)?.animate()?.cancel()
+        splashLogo?.animate()?.cancel()
         super.onDestroy()
     }
 }
