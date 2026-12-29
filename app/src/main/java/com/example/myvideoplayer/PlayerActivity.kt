@@ -85,8 +85,6 @@ class PlayerActivity : AppCompatActivity() {
     private var btnForward: ImageButton? = null
     private var btnRepeat: ImageButton? = null
     private var btnZoom: ImageButton? = null
-    private var btnFullScale: ImageButton? = null
-    private var btnFullscreenResize: ImageButton? = null
 
     private var player: ExoPlayer? = null
     private lateinit var audioManager: AudioManager
@@ -309,8 +307,6 @@ class PlayerActivity : AppCompatActivity() {
         btnForward = findViewById(R.id.btnForward)
         btnRepeat = findViewById(R.id.btnRepeat)
         btnZoom = findViewById(R.id.btnZoom)
-        btnFullScale = findViewById(R.id.btnFullScale)
-        btnFullscreenResize = findViewById(R.id.btnFullscreenResize)
     }
 
     private fun initPlayer() {
@@ -627,8 +623,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         btnAspectRatio?.setOnClickListener(cycleResizeMode)
         btnZoom?.setOnClickListener(cycleResizeMode)
-        btnFullScale?.setOnClickListener(cycleResizeMode)
-        btnFullscreenResize?.setOnClickListener(cycleResizeMode)
+        findViewById<ImageButton?>(R.id.btnFullScale)?.setOnClickListener(cycleResizeMode)
+        findViewById<ImageButton?>(R.id.btnFullscreenResize)?.setOnClickListener(cycleResizeMode)
 
         btnRepeat?.setOnClickListener {
             val exo = player ?: return@setOnClickListener
