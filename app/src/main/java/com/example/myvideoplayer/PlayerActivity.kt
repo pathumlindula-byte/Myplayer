@@ -267,46 +267,53 @@ class PlayerActivity : AppCompatActivity() {
         targetView.scaleY = 1.0f
     }
 
+    private fun <T : View> findViewByName(name: String): T? {
+        val id = resources.getIdentifier(name, "id", packageName)
+        if (id == 0) return null
+        @Suppress("UNCHECKED_CAST")
+        return findViewById<View>(id) as? T
+    }
+
     private fun bindViews() {
-        playerView = findViewById(R.id.playerView)
-        tvSubtitleOverlay = findViewById(R.id.tvSubtitleOverlay)
-        emptyVideoPrompt = findViewById(R.id.emptyVideoPrompt)
-        btnOpenVideo = findViewById(R.id.btnOpenVideo)
-        gestureOverlay = findViewById(R.id.gestureOverlay)
-        tvCenterFeedback = findViewById(R.id.tvCenterFeedback)
-        controlsOverlay = findViewById(R.id.controlsOverlay)
-        controlsTopGroup = findViewById(R.id.controlsTopGroup)
-        controlsBottomGroup = findViewById(R.id.controlsBottomGroup)
-        btnUnlock = findViewById(R.id.btnUnlock)
+        playerView = findViewByName<PlayerView>("playerView") ?: PlayerView(this)
+        tvSubtitleOverlay = findViewByName<TextView>("tvSubtitleOverlay") ?: TextView(this)
+        emptyVideoPrompt = findViewByName<View>("emptyVideoPrompt") ?: View(this)
+        btnOpenVideo = findViewByName<ImageButton>("btnOpenVideo")
+        gestureOverlay = findViewByName<View>("gestureOverlay") ?: View(this)
+        tvCenterFeedback = findViewByName<TextView>("tvCenterFeedback") ?: TextView(this)
+        controlsOverlay = findViewByName<View>("controlsOverlay") ?: View(this)
+        controlsTopGroup = findViewByName<View>("controlsTopGroup")
+        controlsBottomGroup = findViewByName<View>("controlsBottomGroup")
+        btnUnlock = findViewByName<ImageButton>("btnUnlock")
 
-        btnBack = findViewById(R.id.btnBack)
-        tvVideoTitle = findViewById(R.id.tvVideoTitle)
+        btnBack = findViewByName<ImageButton>("btnBack")
+        tvVideoTitle = findViewByName<TextView>("tvVideoTitle") ?: TextView(this)
         tvVideoTitle.isSelected = true
-        btnAudioTrack = findViewById(R.id.btnAudioTrack)
-        btnSubtitle = findViewById(R.id.btnSubtitle)
-        btnMoreOptions = findViewById(R.id.btnMoreOptions)
-        btnDecoder = findViewById(R.id.btnDecoder)
-        btnDecoderBadge = findViewById(R.id.btnDecoderBadge)
+        btnAudioTrack = findViewByName<ImageButton>("btnAudioTrack")
+        btnSubtitle = findViewByName<ImageButton>("btnSubtitle")
+        btnMoreOptions = findViewByName<ImageButton>("btnMoreOptions")
+        btnDecoder = findViewByName<TextView>("btnDecoder")
+        btnDecoderBadge = findViewByName<TextView>("btnDecoderBadge")
 
-        btnEqualizer = findViewById(R.id.btnEqualizer)
-        btnSpeed = findViewById(R.id.btnSpeed)
-        btnAspectRatio = findViewById(R.id.btnAspectRatio)
-        btnRotate = findViewById(R.id.btnRotate)
-        btnNextTop = findViewById(R.id.btnNextTop)
-        btnQuickSkip = findViewById(R.id.btnQuickSkip)
+        btnEqualizer = findViewByName<ImageButton>("btnEqualizer")
+        btnSpeed = findViewByName<TextView>("btnSpeed")
+        btnAspectRatio = findViewByName<ImageButton>("btnAspectRatio")
+        btnRotate = findViewByName<ImageButton>("btnRotate")
+        btnNextTop = findViewByName<ImageButton>("btnNextTop")
+        btnQuickSkip = findViewByName<ImageButton>("btnQuickSkip")
 
-        tvCurrentTime = findViewById(R.id.tvCurrentTime)
-        seekBar = findViewById(R.id.seekBar)
-        tvTotalTime = findViewById(R.id.tvTotalTime)
+        tvCurrentTime = findViewByName<TextView>("tvCurrentTime") ?: TextView(this)
+        seekBar = findViewByName<SeekBar>("seekBar") ?: SeekBar(this)
+        tvTotalTime = findViewByName<TextView>("tvTotalTime") ?: TextView(this)
 
-        btnLock = findViewById(R.id.btnLock)
-        btnRewind = findViewById(R.id.btnRewind)
-        btnPrev = findViewById(R.id.btnPrev)
-        btnPlayPause = findViewById(R.id.btnPlayPause)
-        btnNext = findViewById(R.id.btnNext)
-        btnForward = findViewById(R.id.btnForward)
-        btnRepeat = findViewById(R.id.btnRepeat)
-        btnZoom = findViewById(R.id.btnZoom)
+        btnLock = findViewByName<ImageButton>("btnLock")
+        btnRewind = findViewByName<ImageButton>("btnRewind")
+        btnPrev = findViewByName<ImageButton>("btnPrev")
+        btnPlayPause = findViewById(R.id.btnPlayPause) ?: findViewByName<ImageButton>("btnPlayPause")
+        btnNext = findViewByName<ImageButton>("btnNext")
+        btnForward = findViewByName<ImageButton>("btnForward")
+        btnRepeat = findViewByName<ImageButton>("btnRepeat")
+        btnZoom = findViewByName<ImageButton>("btnZoom")
     }
 
     private fun initPlayer() {
@@ -623,12 +630,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         btnAspectRatio?.setOnClickListener(cycleResizeMode)
         btnZoom?.setOnClickListener(cycleResizeMode)
-        val fullScaleId = resources.getIdentifier("btnFullScale", "id", packageName)
-if (fullScaleId != 0) findViewById<ImageButton?>(fullScaleId)?.setOnClickListener(cycleResizeMode)
-
-val fullscreenResizeId = resources.getIdentifier("btnFullscreenResize", "id", packageName)
-if (fullscreenResizeId != 0) findViewById<ImageButton?>(fullscreenResizeId)?.setOnClickListener(cycleResizeMode)
-
+        findViewByName<ImageButton>("btnFullScale")?.setOnClickListener(cycleResizeMode)
+        findViewByName<ImageButton>("btnFullscreenResize")?.setOnClickListener(cycleResizeMode)
 
         btnRepeat?.setOnClickListener {
             val exo = player ?: return@setOnClickListener
