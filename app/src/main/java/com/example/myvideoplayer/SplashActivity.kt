@@ -26,7 +26,7 @@ class SplashActivity : AppCompatActivity() {
         root?.animate()?.cancel()
         root?.animate()
             ?.alpha(0f)
-            ?.setDuration(260L)
+            ?.setDuration(240L)
             ?.setInterpolator(AccelerateDecelerateInterpolator())
             ?.withEndAction {
                 startActivity(Intent(this, MainActivity::class.java))
@@ -51,7 +51,7 @@ class SplashActivity : AppCompatActivity() {
         root?.alpha = 0f
         root?.animate()
             ?.alpha(1f)
-            ?.setDuration(320L)
+            ?.setDuration(280L)
             ?.setInterpolator(AccelerateDecelerateInterpolator())
             ?.start()
 
@@ -62,11 +62,11 @@ class SplashActivity : AppCompatActivity() {
             ?.alpha(1f)
             ?.scaleX(1f)
             ?.scaleY(1f)
-            ?.setDuration(420L)
+            ?.setDuration(380L)
             ?.setInterpolator(AccelerateDecelerateInterpolator())
             ?.start()
 
-        handler.postDelayed(goHomeRunnable, 1500L)
+        handler.postDelayed(goHomeRunnable, 1400L)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
