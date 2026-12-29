@@ -309,7 +309,7 @@ class PlayerActivity : AppCompatActivity() {
         btnLock = findViewByName<ImageButton>("btnLock")
         btnRewind = findViewByName<ImageButton>("btnRewind")
         btnPrev = findViewByName<ImageButton>("btnPrev")
-        btnPlayPause = findViewById(R.id.btnPlayPause) ?: findViewByName<ImageButton>("btnPlayPause")
+        btnPlayPause = findViewByName<ImageButton>("btnPlayPause")
         btnNext = findViewByName<ImageButton>("btnNext")
         btnForward = findViewByName<ImageButton>("btnForward")
         btnRepeat = findViewByName<ImageButton>("btnRepeat")
