@@ -75,8 +75,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
 
-        val contentRoot = findViewById<ViewGroup>(android.R.id.content)
-        val rootView: View = contentRoot.getChildAt(0) ?: contentRoot
+        val rootView = findViewById<View>(R.id.homeRoot) ?: window.decorView
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.updatePadding(
