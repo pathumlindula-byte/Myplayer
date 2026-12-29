@@ -5,32 +5,15 @@
     android:layout_height="match_parent"
     android:background="#FFFFFF">
 
-    <LinearLayout
+    <ImageView
         android:id="@+id/splashLogo"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="24dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:letterSpacing="0.02"
-            android:text="zeno player"
-            android:textColor="#27AE4E"
-            android:textSize="38sp"
-            android:textStyle="bold|italic" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="by kaveen thathsara"
-            android:textColor="#27AE4E"
-            android:textSize="15sp" />
-
-    </LinearLayout>
+        android:adjustViewBounds="true"
+        android:contentDescription="Zeno Player"
+        android:paddingHorizontal="24dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/zeno_splash" />
 
 </FrameLayout>
