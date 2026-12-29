@@ -6,21 +6,24 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -43,18 +46,36 @@ class MainActivity : AppCompatActivity() {
         val videos: List<VideoItem>
     )
 
+    private enum class ViewMode {
+        FOLDERS,
+        VIDEOS
+    }
+
     private lateinit var rvFolders: RecyclerView
     private lateinit var tvStatus: TextView
+    private lateinit var btnBack: Button
     private var btnScan: Button? = null
+    private var isRequestingPermission = false
+
+    private var currentMode = ViewMode.FOLDERS
+    private var currentFolder: FolderGroup? = null
 
     private val folders = mutableListOf<FolderGroup>()
-    private val adapter = FolderAdapter(folders) { folder ->
-        showVideosDialog(folder)
+    private val videosInFolder = mutableListOf<VideoItem>()
+
+    private val folderAdapter = FolderAdapter(folders) { folder ->
+        openFolder(folder)
+    }
+
+    private val videoAdapter = VideoAdapter(videosInFolder) { video ->
+        playVideo(video)
     }
 
     private val videoPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        isRequestingPermission = false
+        val granted = grants.values.any { it }
         if (granted) {
             loadVideos()
         } else {
@@ -71,31 +92,60 @@ class MainActivity : AppCompatActivity() {
         btnScan = findViewById(R.id.btnScan)
 
         val container = findViewById<LinearLayout>(R.id.contentContainer)
+
+        btnBack = Button(this).apply {
+            text = "← Folders"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = makePillButtonDrawable()
+            setPadding(dp(16f), dp(6f), dp(16f), dp(6f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(38f)
+            ).apply {
+                bottomMargin = dp(12f)
+            }
+            visibility = View.GONE
+            setOnClickListener { showFoldersMode() }
+        }
+        container.addView(btnBack, 1)
+
         tvStatus = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = 48
+                topMargin = dp(48f)
             }
             gravity = Gravity.CENTER
-            textSize = 16f
+            textSize = 15f
             setTextColor(Color.parseColor("#E0F2E9"))
             visibility = View.GONE
         }
         container.addView(tvStatus)
 
         rvFolders.layoutManager = LinearLayoutManager(this)
-        rvFolders.adapter = adapter
+        rvFolders.adapter = folderAdapter
 
         btnScan?.setOnClickListener {
             if (hasVideoPermission()) {
                 loadVideos()
                 Toast.makeText(this, "Scanning videos...", Toast.LENGTH_SHORT).show()
             } else {
-                videoPermissionLauncher.launch(requiredVideoPermission())
+                requestVideoPermissions()
             }
         }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (currentMode == ViewMode.VIDEOS) {
+                    showFoldersMode()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
 
         ensureVideoPermissionAndLoad()
     }
@@ -104,24 +154,35 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (hasVideoPermission()) {
             loadVideos()
-        } else {
+        } else if (!isRequestingPermission) {
             showStatus("Videos පෙන්නන්න permission ඕනේ — SCAN tap කරන්න")
         }
     }
 
-    private fun requiredVideoPermission(): String {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_VIDEO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
+    private fun requiredVideoPermissions(): Array<String> {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                Manifest.permission.READ_MEDIA_VIDEO
+            )
+            else -> arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            )
         }
     }
 
     private fun hasVideoPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            this,
-            requiredVideoPermission()
-        ) == PackageManager.PERMISSION_GRANTED
+        return requiredVideoPermissions().any { perm ->
+            ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestVideoPermissions() {
+        isRequestingPermission = true
+        videoPermissionLauncher.launch(requiredVideoPermissions())
     }
 
     private fun ensureVideoPermissionAndLoad() {
@@ -129,7 +190,7 @@ class MainActivity : AppCompatActivity() {
             loadVideos()
         } else {
             showStatus("Videos පෙන්නන්න permission ඕනේ — SCAN tap කරන්න")
-            videoPermissionLauncher.launch(requiredVideoPermission())
+            requestVideoPermissions()
         }
     }
 
@@ -187,8 +248,8 @@ class MainActivity : AppCompatActivity() {
                         val folderPath = parentFile?.absolutePath ?: "Videos"
                         val folderName = parentFile?.name?.takeIf { it.isNotBlank() } ?: "Videos"
 
-                        val item = VideoItem(uri, title, folderName, duration)
-                        grouped.getOrPut(folderPath) { mutableListOf() }.add(item)
+                        grouped.getOrPut(folderPath) { mutableListOf() }
+                            .add(VideoItem(uri, title, folderName, duration))
                     }
                 }
             } catch (_: Exception) {
@@ -205,41 +266,61 @@ class MainActivity : AppCompatActivity() {
 
         folders.clear()
         folders.addAll(result)
-        adapter.notifyDataSetChanged()
+        folderAdapter.notifyDataSetChanged()
 
         val totalVideos = result.sumOf { it.videos.size }
         if (totalVideos == 0) {
             showStatus("Videos හමු වුණේ නැහැ")
-        } else {
-            tvStatus.visibility = View.GONE
-            rvFolders.visibility = View.VISIBLE
+            return
         }
+
+        if (currentMode == ViewMode.VIDEOS && currentFolder != null) {
+            val updated = result.firstOrNull { it.path == currentFolder?.path }
+            if (updated != null) {
+                openFolder(updated)
+                return
+            }
+        }
+        showFoldersMode()
+    }
+
+    private fun showFoldersMode() {
+        currentMode = ViewMode.FOLDERS
+        currentFolder = null
+        btnBack.visibility = View.GONE
+        tvStatus.visibility = View.GONE
+        rvFolders.visibility = View.VISIBLE
+        rvFolders.adapter = folderAdapter
+        folderAdapter.notifyDataSetChanged()
+    }
+
+    private fun openFolder(folder: FolderGroup) {
+        currentMode = ViewMode.VIDEOS
+        currentFolder = folder
+        btnBack.text = "← ${folder.name} (${folder.videos.size})"
+        btnBack.visibility = View.VISIBLE
+        tvStatus.visibility = View.GONE
+        rvFolders.visibility = View.VISIBLE
+        videosInFolder.clear()
+        videosInFolder.addAll(folder.videos)
+        rvFolders.adapter = videoAdapter
+        videoAdapter.notifyDataSetChanged()
     }
 
     private fun showStatus(message: String) {
+        btnBack.visibility = View.GONE
         tvStatus.text = message
         tvStatus.visibility = View.VISIBLE
         rvFolders.visibility = View.GONE
     }
 
-    private fun showVideosDialog(folder: FolderGroup) {
-        val titles = folder.videos.map { v ->
-            "${v.title}  (${formatDuration(v.durationMs)})"
-        }.toTypedArray()
-
-        AlertDialog.Builder(this)
-            .setTitle("${folder.name} (${folder.videos.size})")
-            .setItems(titles) { _, which ->
-                val video = folder.videos[which]
-                val intent = Intent(this, PlayerActivity::class.java).apply {
-                    data = video.uri
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                startActivity(intent)
-                applyOpenTransition()
-            }
-            .setNegativeButton("Close", null)
-            .show()
+    private fun playVideo(video: VideoItem) {
+        val intent = Intent(this, PlayerActivity::class.java).apply {
+            data = video.uri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(intent)
+        applyOpenTransition()
     }
 
     private fun applyOpenTransition() {
@@ -258,36 +339,246 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatDuration(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val min = totalSec / 60L
-        val sec = totalSec % 60L
-        return String.format(Locale.getDefault(), "%02d:%02d", min, sec)
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun makeGlassCardDrawable(): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(18f).toFloat()
+            setColor(Color.parseColor("#5506120B"))
+            setStroke(dp(1.2f), Color.parseColor("#8846A85E"))
+        }
     }
 
-    private class FolderAdapter(
+    private fun makeGreenIconBoxDrawable(): GradientDrawable {
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.parseColor("#44B664"),
+                Color.parseColor("#1F7A3B")
+            )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(12f).toFloat()
+            setStroke(dp(1.2f), Color.parseColor("#998CE89E"))
+        }
+    }
+
+    private fun makePillButtonDrawable(): GradientDrawable {
+        return GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                Color.parseColor("#1D6F3A"),
+                Color.parseColor("#2E9D52")
+            )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20f).toFloat()
+            setStroke(dp(1.5f), Color.parseColor("#AA8CE89E"))
+        }
+    }
+
+    private fun resolveDrawable(vararg names: String): Int {
+        for (name in names) {
+            val id = resources.getIdentifier(name, "drawable", packageName)
+            if (id != 0) return id
+        }
+        return 0
+    }
+
+    private fun formatDuration(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSec / 3600L
+        val min = (totalSec % 3600L) / 60L
+        val sec = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(Locale.getDefault(), "%d:%02d:%02d", hours, min, sec)
+        } else {
+            String.format(Locale.getDefault(), "%02d:%02d", min, sec)
+        }
+    }
+
+    private inner class FolderAdapter(
         private val items: List<FolderGroup>,
         private val onClick: (FolderGroup) -> Unit
     ) : RecyclerView.Adapter<FolderAdapter.VH>() {
 
-        class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            val tvTitle: TextView = itemView.findViewById(android.R.id.text1)
-            val tvSubtitle: TextView = itemView.findViewById(android.R.id.text2)
-        }
+        inner class VH(
+            val row: LinearLayout,
+            val ivIcon: ImageView,
+            val tvTitle: TextView,
+            val tvCount: TextView
+        ) : RecyclerView.ViewHolder(row)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val view = LayoutInflater.from(parent.context)
-                .inflate(android.R.layout.simple_list_item_2, parent, false)
-            return VH(view)
+            val context = parent.context
+
+            val iconBox = FrameLayout(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply {
+                    marginEnd = dp(16f)
+                }
+                background = makeGreenIconBoxDrawable()
+            }
+
+            val ivIcon = ImageView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                val resId = resolveDrawable("ic_folder", "ic_folder_zeno", "folder_icon")
+                if (resId != 0) setImageResource(resId)
+            }
+            iconBox.addView(ivIcon)
+
+            val textCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val tvTitle = TextView(context).apply {
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+
+            val tvCount = TextView(context).apply {
+                textSize = 14f
+                setTextColor(Color.parseColor("#CCF0E6"))
+                setPadding(0, dp(2f), 0, 0)
+            }
+
+            textCol.addView(tvTitle)
+            textCol.addView(tvCount)
+
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeGlassCardDrawable()
+                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(14f)
+                }
+                addView(iconBox)
+                addView(textCol)
+            }
+
+            return VH(row, ivIcon, tvTitle, tvCount)
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
             holder.tvTitle.text = item.name
-            holder.tvTitle.setTextColor(Color.WHITE)
-            holder.tvSubtitle.text = "${item.videos.size} videos"
-            holder.tvSubtitle.setTextColor(Color.parseColor("#B3E0F2E9"))
-            holder.itemView.setOnClickListener { onClick(item) }
+            holder.tvCount.text = if (item.videos.size == 1) "1 video" else "${item.videos.size} videos"
+            holder.row.setOnClickListener { onClick(item) }
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
+
+    private inner class VideoAdapter(
+        private val items: List<VideoItem>,
+        private val onClick: (VideoItem) -> Unit
+    ) : RecyclerView.Adapter<VideoAdapter.VH>() {
+
+        inner class VH(
+            val row: LinearLayout,
+            val ivIcon: ImageView,
+            val tvTitle: TextView,
+            val tvDuration: TextView,
+            val btnPlay: TextView
+        ) : RecyclerView.ViewHolder(row)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+            val context = parent.context
+
+            val iconBox = FrameLayout(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(52f), dp(52f)).apply {
+                    marginEnd = dp(14f)
+                }
+                background = makeGreenIconBoxDrawable()
+            }
+
+            val ivIcon = ImageView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                val resId = resolveDrawable("ic_video", "ic_play", "ic_file_video")
+                if (resId != 0) {
+                    setImageResource(resId)
+                } else {
+                    setImageResource(android.R.drawable.ic_media_play)
+                }
+            }
+            iconBox.addView(ivIcon)
+
+            val textCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val tvTitle = TextView(context).apply {
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }
+
+            val tvDuration = TextView(context).apply {
+                textSize = 12f
+                setTextColor(Color.parseColor("#CCF0E6"))
+                setPadding(0, dp(3f), 0, 0)
+            }
+
+            textCol.addView(tvTitle)
+            textCol.addView(tvDuration)
+
+            val btnPlay = TextView(context).apply {
+                text = "PLAY"
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = makePillButtonDrawable()
+                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginStart = dp(10f)
+                }
+            }
+
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = makeGlassCardDrawable()
+                setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(12f)
+                }
+                addView(iconBox)
+                addView(textCol)
+                addView(btnPlay)
+            }
+
+            return VH(row, ivIcon, tvTitle, tvDuration, btnPlay)
+        }
+
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val item = items[position]
+            holder.tvTitle.text = item.title
+            holder.tvDuration.text = formatDuration(item.durationMs)
+            holder.row.setOnClickListener { onClick(item) }
+            holder.btnPlay.setOnClickListener { onClick(item) }
         }
 
         override fun getItemCount(): Int = items.size
