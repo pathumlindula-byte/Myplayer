@@ -19,6 +19,8 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.ImageButton
 import android.widget.SeekBar
 import android.widget.TextView
@@ -47,6 +49,7 @@ class PlayerActivity : AppCompatActivity() {
         val text: String
     )
 
+    private var playerRoot: View? = null
     private lateinit var playerView: PlayerView
     private lateinit var tvSubtitleOverlay: TextView
     private lateinit var emptyVideoPrompt: View
@@ -85,6 +88,8 @@ class PlayerActivity : AppCompatActivity() {
     private var btnForward: ImageButton? = null
     private var btnRepeat: ImageButton? = null
     private var btnZoom: ImageButton? = null
+    private var btnFullScale: ImageButton? = null
+    private var btnFullscreenResize: ImageButton? = null
 
     private var player: ExoPlayer? = null
     private lateinit var audioManager: AudioManager
@@ -93,6 +98,7 @@ class PlayerActivity : AppCompatActivity() {
     private var isSeeking = false
     private var isControlsLocked = false
     private var areControlsVisible = true
+    private var hasPlayedEnterAnimation = false
 
     private var playlistUris: List<Uri> = emptyList()
     private var currentIndex: Int = -1
@@ -167,7 +173,15 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private val hideFeedbackRunnable = Runnable {
-        tvCenterFeedback.visibility = View.GONE
+        tvCenterFeedback.animate().cancel()
+        tvCenterFeedback.animate()
+            .alpha(0f)
+            .setDuration(140L)
+            .withEndAction {
+                tvCenterFeedback.visibility = View.GONE
+                tvCenterFeedback.alpha = 1f
+            }
+            .start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -179,6 +193,7 @@ class PlayerActivity : AppCompatActivity() {
         startBrightness = getCurrentBrightness()
 
         bindViews()
+        setupButtonAnimations()
         setupListeners()
         initPlayer()
 
@@ -204,6 +219,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         } else {
             showEmptyPrompt(true)
+            animatePlayerEnterOnce()
         }
     }
 
@@ -275,6 +291,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun bindViews() {
+        playerRoot = findViewByName<View>("playerRoot")
         playerView = findViewByName<PlayerView>("playerView") ?: PlayerView(this)
         tvSubtitleOverlay = findViewByName<TextView>("tvSubtitleOverlay") ?: TextView(this)
         emptyVideoPrompt = findViewByName<View>("emptyVideoPrompt") ?: View(this)
@@ -314,12 +331,161 @@ class PlayerActivity : AppCompatActivity() {
         btnForward = findViewByName<ImageButton>("btnForward")
         btnRepeat = findViewByName<ImageButton>("btnRepeat")
         btnZoom = findViewByName<ImageButton>("btnZoom")
+        btnFullScale = findViewByName<ImageButton>("btnFullScale")
+        btnFullscreenResize = findViewByName<ImageButton>("btnFullscreenResize")
+    }
+
+    private fun setupButtonAnimations() {
+        val views = listOfNotNull(
+            btnOpenVideo,
+            btnUnlock,
+            btnBack,
+            btnAudioTrack,
+            btnSubtitle,
+            btnMoreOptions,
+            btnDecoder,
+            btnDecoderBadge,
+            btnEqualizer,
+            btnSpeed,
+            btnAspectRatio,
+            btnRotate,
+            btnNextTop,
+            btnQuickSkip,
+            btnLock,
+            btnRewind,
+            btnPrev,
+            btnPlayPause,
+            btnNext,
+            btnForward,
+            btnRepeat,
+            btnZoom,
+            btnFullScale,
+            btnFullscreenResize
+        )
+        attachPressBounce(*views.toTypedArray())
+    }
+
+    private fun attachPressBounce(vararg views: View) {
+        val releaseInterpolator = OvershootInterpolator(1.8f)
+        for (v in views) {
+            v.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.animate().cancel()
+                        view.animate()
+                            .scaleX(0.88f)
+                            .scaleY(0.88f)
+                            .setDuration(90L)
+                            .setInterpolator(AccelerateDecelerateInterpolator())
+                            .start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        view.animate().cancel()
+                        view.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(180L)
+                            .setInterpolator(releaseInterpolator)
+                            .start()
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    private fun animatePlayerEnterOnce() {
+        if (hasPlayedEnterAnimation) return
+        hasPlayedEnterAnimation = true
+
+        playerRoot?.let { root ->
+            root.alpha = 0f
+            root.scaleX = 0.96f
+            root.scaleY = 0.96f
+            root.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .start()
+        }
+
+        controlsTopGroup?.let { top ->
+            top.translationY = -40f
+            top.alpha = 0f
+            top.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(300L)
+                .setInterpolator(OvershootInterpolator(1.1f))
+                .start()
+        }
+
+        controlsBottomGroup?.let { bottom ->
+            bottom.translationY = 40f
+            bottom.alpha = 0f
+            bottom.animate()
+                .translationY(0f)
+                .alpha(1f)
+                .setDuration(300L)
+                .setInterpolator(OvershootInterpolator(1.1f))
+                .start()
+        }
+    }
+
+    private fun animateControlsVisibility(show: Boolean) {
+        controlsOverlay.animate().cancel()
+        controlsTopGroup?.animate()?.cancel()
+        controlsBottomGroup?.animate()?.cancel()
+
+        if (show) {
+            controlsOverlay.visibility = View.VISIBLE
+            controlsOverlay.alpha = 0f
+            controlsOverlay.animate()
+                .alpha(1f)
+                .setDuration(180L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .start()
+
+            controlsTopGroup?.let { top ->
+                top.translationY = -24f
+                top.animate()
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(OvershootInterpolator(1.05f))
+                    .start()
+            }
+            controlsBottomGroup?.let { bottom ->
+                bottom.translationY = 24f
+                bottom.animate()
+                    .translationY(0f)
+                    .setDuration(220L)
+                    .setInterpolator(OvershootInterpolator(1.05f))
+                    .start()
+            }
+        } else {
+            controlsOverlay.animate()
+                .alpha(0f)
+                .setDuration(160L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    controlsOverlay.visibility = View.GONE
+                    controlsOverlay.alpha = 1f
+                    controlsTopGroup?.translationY = 0f
+                    controlsBottomGroup?.translationY = 0f
+                }
+                .start()
+        }
     }
 
     private fun initPlayer() {
         val exo = ExoPlayer.Builder(this).build()
         player = exo
         playerView.player = exo
+        playerView.useController = false
+        playerView.controllerAutoShow = false
+        playerView.hideController()
 
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -424,7 +590,7 @@ class PlayerActivity : AppCompatActivity() {
                         unlock.visibility = if (unlock.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                     }
                 } else {
-                    setControlsVisible(!areControlsVisible)
+                    setControlsVisible(!areControlsVisible, animate = true)
                     if (areControlsVisible) scheduleHideControls()
                 }
                 return true
@@ -630,8 +796,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         btnAspectRatio?.setOnClickListener(cycleResizeMode)
         btnZoom?.setOnClickListener(cycleResizeMode)
-        findViewByName<ImageButton>("btnFullScale")?.setOnClickListener(cycleResizeMode)
-        findViewByName<ImageButton>("btnFullscreenResize")?.setOnClickListener(cycleResizeMode)
+        btnFullScale?.setOnClickListener(cycleResizeMode)
+        btnFullscreenResize?.setOnClickListener(cycleResizeMode)
 
         btnRepeat?.setOnClickListener {
             val exo = player ?: return@setOnClickListener
@@ -652,6 +818,7 @@ class PlayerActivity : AppCompatActivity() {
 
         btnLock?.setOnClickListener {
             isControlsLocked = true
+            controlsOverlay.animate().cancel()
             controlsOverlay.visibility = View.GONE
             btnUnlock?.visibility = View.VISIBLE
             showCenterFeedback("Controls Locked")
@@ -660,7 +827,7 @@ class PlayerActivity : AppCompatActivity() {
         btnUnlock?.setOnClickListener {
             isControlsLocked = false
             btnUnlock?.visibility = View.GONE
-            setControlsVisible(true)
+            setControlsVisible(true, animate = true)
             showCenterFeedback("Controls Unlocked")
             scheduleHideControls()
         }
@@ -751,7 +918,8 @@ class PlayerActivity : AppCompatActivity() {
             prepare()
             playWhenReady = true
         }
-        setControlsVisible(true)
+        setControlsVisible(true, animate = !hasPlayedEnterAnimation)
+        animatePlayerEnterOnce()
         scheduleHideControls()
     }
 
@@ -881,9 +1049,15 @@ class PlayerActivity : AppCompatActivity() {
         showCenterFeedback(feedback)
     }
 
-    private fun setControlsVisible(visible: Boolean) {
+    private fun setControlsVisible(visible: Boolean, animate: Boolean = true) {
         areControlsVisible = visible
-        controlsOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        if (animate) {
+            animateControlsVisibility(visible)
+        } else {
+            controlsOverlay.animate().cancel()
+            controlsOverlay.alpha = 1f
+            controlsOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        }
         enableFullScreenImmersion()
     }
 
@@ -893,9 +1067,20 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showCenterFeedback(text: String) {
-        tvCenterFeedback.text = text
-        tvCenterFeedback.visibility = View.VISIBLE
         mainHandler.removeCallbacks(hideFeedbackRunnable)
+        tvCenterFeedback.animate().cancel()
+        tvCenterFeedback.text = text
+        tvCenterFeedback.alpha = 0f
+        tvCenterFeedback.scaleX = 0.92f
+        tvCenterFeedback.scaleY = 0.92f
+        tvCenterFeedback.visibility = View.VISIBLE
+        tvCenterFeedback.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(120L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .start()
         mainHandler.postDelayed(hideFeedbackRunnable, 900L)
     }
 
