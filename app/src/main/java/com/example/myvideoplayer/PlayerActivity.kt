@@ -20,7 +20,6 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.ImageButton
 import android.widget.SeekBar
 import android.widget.TextView
@@ -366,26 +365,28 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun attachPressBounce(vararg views: View) {
-        val releaseInterpolator = OvershootInterpolator(1.8f)
+        val interpolator = AccelerateDecelerateInterpolator()
         for (v in views) {
             v.setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         view.animate().cancel()
                         view.animate()
-                            .scaleX(0.88f)
-                            .scaleY(0.88f)
-                            .setDuration(90L)
-                            .setInterpolator(AccelerateDecelerateInterpolator())
+                            .alpha(0.75f)
+                            .scaleX(0.96f)
+                            .scaleY(0.96f)
+                            .setDuration(75L)
+                            .setInterpolator(interpolator)
                             .start()
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         view.animate().cancel()
                         view.animate()
+                            .alpha(1f)
                             .scaleX(1f)
                             .scaleY(1f)
-                            .setDuration(180L)
-                            .setInterpolator(releaseInterpolator)
+                            .setDuration(130L)
+                            .setInterpolator(interpolator)
                             .start()
                     }
                 }
@@ -400,36 +401,10 @@ class PlayerActivity : AppCompatActivity() {
 
         playerRoot?.let { root ->
             root.alpha = 0f
-            root.scaleX = 0.96f
-            root.scaleY = 0.96f
             root.animate()
                 .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .setDuration(260L)
+                .setDuration(220L)
                 .setInterpolator(AccelerateDecelerateInterpolator())
-                .start()
-        }
-
-        controlsTopGroup?.let { top ->
-            top.translationY = -40f
-            top.alpha = 0f
-            top.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(300L)
-                .setInterpolator(OvershootInterpolator(1.1f))
-                .start()
-        }
-
-        controlsBottomGroup?.let { bottom ->
-            bottom.translationY = 40f
-            bottom.alpha = 0f
-            bottom.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(300L)
-                .setInterpolator(OvershootInterpolator(1.1f))
                 .start()
         }
     }
@@ -439,36 +414,21 @@ class PlayerActivity : AppCompatActivity() {
         controlsTopGroup?.animate()?.cancel()
         controlsBottomGroup?.animate()?.cancel()
 
+        val interpolator = AccelerateDecelerateInterpolator()
         if (show) {
             controlsOverlay.visibility = View.VISIBLE
             controlsOverlay.alpha = 0f
-            controlsOverlay.animate()
-                .alpha(1f)
-                .setDuration(180L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
-                .start()
+            controlsTopGroup?.translationY = -10f
+            controlsBottomGroup?.translationY = 10f
 
-            controlsTopGroup?.let { top ->
-                top.translationY = -24f
-                top.animate()
-                    .translationY(0f)
-                    .setDuration(220L)
-                    .setInterpolator(OvershootInterpolator(1.05f))
-                    .start()
-            }
-            controlsBottomGroup?.let { bottom ->
-                bottom.translationY = 24f
-                bottom.animate()
-                    .translationY(0f)
-                    .setDuration(220L)
-                    .setInterpolator(OvershootInterpolator(1.05f))
-                    .start()
-            }
+            controlsOverlay.animate().alpha(1f).setDuration(150L).setInterpolator(interpolator).start()
+            controlsTopGroup?.animate()?.translationY(0f)?.setDuration(170L)?.setInterpolator(interpolator)?.start()
+            controlsBottomGroup?.animate()?.translationY(0f)?.setDuration(170L)?.setInterpolator(interpolator)?.start()
         } else {
             controlsOverlay.animate()
                 .alpha(0f)
-                .setDuration(160L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
+                .setDuration(130L)
+                .setInterpolator(interpolator)
                 .withEndAction {
                     controlsOverlay.visibility = View.GONE
                     controlsOverlay.alpha = 1f
