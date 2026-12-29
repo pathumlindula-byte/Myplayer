@@ -4,6 +4,10 @@
         <item name="android:windowAnimationStyle">@style/ZenoWindowAnim</item>
     </style>
 
+    <style name="Theme.ZenoPlayer.Splash" parent="Theme.ZenoPlayer.NoAnim">
+        <item name="android:windowBackground">#FFFFFF</item>
+    </style>
+
     <style name="ZenoWindowAnim" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@android:anim/fade_in</item>
         <item name="android:activityOpenExitAnimation">@android:anim/fade_out</item>
