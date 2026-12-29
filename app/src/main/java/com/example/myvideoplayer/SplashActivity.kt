@@ -26,34 +26,23 @@ class SplashActivity : AppCompatActivity() {
         root?.animate()?.cancel()
         root?.animate()
             ?.alpha(0f)
-            ?.setDuration(240L)
+            ?.setDuration(420L)
             ?.setInterpolator(AccelerateDecelerateInterpolator())
             ?.withEndAction {
-                startActivity(Intent(this, MainActivity::class.java))
-                applyOpenCloseTransition(isOpen = false)
-                finish()
+                navigateToMain()
             }
-            ?.start() ?: run {
-            startActivity(Intent(this, MainActivity::class.java))
-            applyOpenCloseTransition(isOpen = false)
-            finish()
-        }
+            ?.start() ?: navigateToMain()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableFullScreen()
         setContentView(R.layout.activity_splash)
+        enableFullScreen()
 
         val root = findViewById<View>(R.id.splashRoot)
         val logoGroup = findViewById<View>(R.id.splashLogoGroup)
 
-        root?.alpha = 0f
-        root?.animate()
-            ?.alpha(1f)
-            ?.setDuration(280L)
-            ?.setInterpolator(AccelerateDecelerateInterpolator())
-            ?.start()
+        root?.alpha = 1f
 
         logoGroup?.alpha = 0f
         logoGroup?.scaleX = 0.94f
@@ -62,11 +51,17 @@ class SplashActivity : AppCompatActivity() {
             ?.alpha(1f)
             ?.scaleX(1f)
             ?.scaleY(1f)
-            ?.setDuration(380L)
+            ?.setDuration(1360L)
             ?.setInterpolator(AccelerateDecelerateInterpolator())
             ?.start()
 
-        handler.postDelayed(goHomeRunnable, 1400L)
+        handler.postDelayed(goHomeRunnable, 2400L)
+    }
+
+    private fun navigateToMain() {
+        startActivity(Intent(this, MainActivity::class.java))
+        applyOpenCloseTransition(isOpen = false)
+        finish()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
