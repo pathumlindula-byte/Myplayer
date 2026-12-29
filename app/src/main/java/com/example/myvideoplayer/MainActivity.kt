@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBack: Button
     private var btnScan: Button? = null
     private var isRequestingPermission = false
+    private var isSwappingList = false
 
     private var currentMode = ViewMode.FOLDERS
     private var currentFolder: FolderGroup? = null
@@ -83,12 +84,18 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val thumbCache = object : LinkedHashMap<Uri, Bitmap>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Bitmap>?): Boolean {
-            return size > 80
+            val shouldRemove = size > 80
+            if (shouldRemove) {
+                eldest?.value?.let { bmp ->
+                    if (!bmp.isRecycled) bmp.recycle()
+                }
+            }
+            return shouldRemove
         }
     }
 
     private val folderAdapter = FolderAdapter(folders) { folder ->
-        openFolder(folder)
+        openFolder(folder, animate = true)
     }
 
     private val videoAdapter = VideoAdapter(videosInFolder) { video ->
@@ -130,7 +137,7 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(12f)
             }
             visibility = View.GONE
-            setOnClickListener { showFoldersMode() }
+            setOnClickListener { showFoldersMode(animate = true) }
         }
         container.addView(btnBack, 1)
 
@@ -163,7 +170,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (currentMode == ViewMode.VIDEOS) {
-                    showFoldersMode()
+                    showFoldersMode(animate = true)
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -184,7 +191,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        rvFolders.animate().cancel()
+        btnBack.animate().cancel()
+        mainHandler.removeCallbacksAndMessages(null)
         thumbExecutor.shutdownNow()
+        synchronized(thumbCache) {
+            thumbCache.values.forEach { bmp ->
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+            thumbCache.clear()
+        }
         super.onDestroy()
     }
 
@@ -309,16 +325,17 @@ class MainActivity : AppCompatActivity() {
         if (currentMode == ViewMode.VIDEOS && currentFolder != null) {
             val updated = result.firstOrNull { it.path == currentFolder?.path }
             if (updated != null) {
-                openFolder(updated)
+                openFolder(updated, animate = false)
                 return
             }
         }
-        showFoldersMode()
+        showFoldersMode(animate = false)
     }
 
     private fun loadThumbnailInto(imageView: ImageView, uri: Uri) {
-        val cached = thumbCache[uri]
-        if (cached != null) {
+        val cached = synchronized(thumbCache) { thumbCache[uri] }
+        if (cached != null && !cached.isRecycled) {
+            imageView.tag = uri
             imageView.setImageBitmap(cached)
             return
         }
@@ -327,6 +344,7 @@ class MainActivity : AppCompatActivity() {
         imageView.setImageDrawable(makeTransparentPlayDrawable())
 
         thumbExecutor.execute {
+            if (thumbExecutor.isShutdown) return@execute
             val bmp: Bitmap? = try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     contentResolver.loadThumbnail(uri, Size(dp(112f), dp(76f)), null)
@@ -344,12 +362,12 @@ class MainActivity : AppCompatActivity() {
                 null
             }
 
-            if (bmp != null) {
+            if (bmp != null && !bmp.isRecycled) {
                 synchronized(thumbCache) {
                     thumbCache[uri] = bmp
                 }
                 mainHandler.post {
-                    if (imageView.tag == uri) {
+                    if (!isFinishing && !isDestroyed && imageView.tag == uri) {
                         imageView.setImageBitmap(bmp)
                     }
                 }
@@ -363,27 +381,90 @@ class MainActivity : AppCompatActivity() {
         return (nowSec - dateAddedSec) <= (3L * 24L * 3600L)
     }
 
-    private fun showFoldersMode() {
-        currentMode = ViewMode.FOLDERS
-        currentFolder = null
-        btnBack.visibility = View.GONE
-        tvStatus.visibility = View.GONE
-        rvFolders.visibility = View.VISIBLE
-        rvFolders.adapter = folderAdapter
-        folderAdapter.notifyDataSetChanged()
+    private fun animateListSwap(direction: Int, swapAction: () -> Unit) {
+        if (isSwappingList) {
+            rvFolders.animate().cancel()
+            rvFolders.alpha = 1f
+            rvFolders.translationX = 0f
+            swapAction()
+            isSwappingList = false
+            return
+        }
+
+        isSwappingList = true
+        val slideOffset = dp(36f).toFloat() * direction
+        rvFolders.animate().cancel()
+        rvFolders.animate()
+            .alpha(0f)
+            .translationX(-slideOffset * 0.5f)
+            .setDuration(110L)
+            .withEndAction {
+                swapAction()
+                rvFolders.alpha = 0f
+                rvFolders.translationX = slideOffset
+                rvFolders.animate()
+                    .alpha(1f)
+                    .translationX(0f)
+                    .setDuration(190L)
+                    .withEndAction {
+                        isSwappingList = false
+                    }
+                    .start()
+            }
+            .start()
     }
 
-    private fun openFolder(folder: FolderGroup) {
-        currentMode = ViewMode.VIDEOS
-        currentFolder = folder
-        btnBack.text = "← ${folder.name} (${folder.videos.size})"
-        btnBack.visibility = View.VISIBLE
+    private fun showFoldersMode(animate: Boolean = false) {
+        val wasVideos = currentMode == ViewMode.VIDEOS
+        currentMode = ViewMode.FOLDERS
+        currentFolder = null
         tvStatus.visibility = View.GONE
         rvFolders.visibility = View.VISIBLE
-        videosInFolder.clear()
-        videosInFolder.addAll(folder.videos)
-        rvFolders.adapter = videoAdapter
-        videoAdapter.notifyDataSetChanged()
+
+        val swap = {
+            btnBack.animate().cancel()
+            btnBack.visibility = View.GONE
+            rvFolders.adapter = folderAdapter
+            folderAdapter.notifyDataSetChanged()
+        }
+
+        if (animate && wasVideos) {
+            animateListSwap(direction = -1, swapAction = swap)
+        } else {
+            rvFolders.alpha = 1f
+            rvFolders.translationX = 0f
+            swap()
+        }
+    }
+
+    private fun openFolder(folder: FolderGroup, animate: Boolean = true) {
+        val wasFolders = currentMode == ViewMode.FOLDERS
+        currentMode = ViewMode.VIDEOS
+        currentFolder = folder
+        tvStatus.visibility = View.GONE
+        rvFolders.visibility = View.VISIBLE
+
+        val swap = {
+            btnBack.text = "← ${folder.name} (${folder.videos.size})"
+            btnBack.animate().cancel()
+            btnBack.alpha = 0f
+            btnBack.translationX = -dp(18f).toFloat()
+            btnBack.visibility = View.VISIBLE
+            btnBack.animate().alpha(1f).translationX(0f).setDuration(180L).start()
+
+            videosInFolder.clear()
+            videosInFolder.addAll(folder.videos)
+            rvFolders.adapter = videoAdapter
+            videoAdapter.notifyDataSetChanged()
+        }
+
+        if (animate && wasFolders) {
+            animateListSwap(direction = 1, swapAction = swap)
+        } else {
+            rvFolders.alpha = 1f
+            rvFolders.translationX = 0f
+            swap()
+        }
     }
 
     private fun showStatus(message: String) {
