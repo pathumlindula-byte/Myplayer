@@ -623,8 +623,12 @@ class PlayerActivity : AppCompatActivity() {
         }
         btnAspectRatio?.setOnClickListener(cycleResizeMode)
         btnZoom?.setOnClickListener(cycleResizeMode)
-        findViewById<ImageButton?>(R.id.btnFullScale)?.setOnClickListener(cycleResizeMode)
-        findViewById<ImageButton?>(R.id.btnFullscreenResize)?.setOnClickListener(cycleResizeMode)
+        val fullScaleId = resources.getIdentifier("btnFullScale", "id", packageName)
+if (fullScaleId != 0) findViewById<ImageButton?>(fullScaleId)?.setOnClickListener(cycleResizeMode)
+
+val fullscreenResizeId = resources.getIdentifier("btnFullscreenResize", "id", packageName)
+if (fullscreenResizeId != 0) findViewById<ImageButton?>(fullscreenResizeId)?.setOnClickListener(cycleResizeMode)
+
 
         btnRepeat?.setOnClickListener {
             val exo = player ?: return@setOnClickListener
