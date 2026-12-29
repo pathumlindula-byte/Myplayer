@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -50,12 +51,8 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             loadVideos()
         } else {
-            showEmptyState("Videos පෙන්නන්න storage permission ඕනේ")
-            Toast.makeText(
-                this,
-                "Settings -> Apps -> Zeno Player -> Permissions වලින් Videos allow කරන්න",
-                Toast.LENGTH_LONG
-            ).show()
+            showEmptyState("Videos පෙන්නන්න permission ඕනේ (Tap SCAN)")
+            openAppSettingsToast()
         }
     }
 
@@ -68,6 +65,42 @@ class MainActivity : AppCompatActivity() {
         setupScanButton()
 
         ensureVideoPermissionAndLoad()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (hasVideoPermission()) {
+            loadVideos()
+        }
+    }
+
+    private fun hasVideoPermission(): Boolean {
+        val perm = requiredVideoPermission()
+        return ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requiredVideoPermission(): String {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
+    private fun ensureVideoPermissionAndLoad() {
+        if (hasVideoPermission()) {
+            loadVideos()
+        } else {
+            videoPermissionLauncher.launch(requiredVideoPermission())
+        }
+    }
+
+    private fun openAppSettingsToast() {
+        Toast.makeText(
+            this,
+            "Settings -> Apps -> Zeno Player -> Permissions -> Videos Allow කරන්න",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun applyOpenTransition() {
@@ -96,11 +129,15 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         rvVideos = findViewByName<RecyclerView>("rvVideos")
             ?: findViewByName<RecyclerView>("recyclerView")
+            ?: findViewByName<RecyclerView>("videoRecyclerView")
             ?: RecyclerView(this)
         tvEmpty = findViewByName<TextView>("tvEmpty")
             ?: findViewByName<TextView>("tvEmptyState")
+            ?: findViewByName<TextView>("emptyText")
             ?: TextView(this)
-        btnScan = findViewByName<Button>("btnScan") ?: findViewByName<View>("btnScan")
+        btnScan = findViewByName<Button>("btnScan")
+            ?: findViewByName<View>("btnScan")
+            ?: findViewByName<View>("scanButton")
     }
 
     private fun setupRecyclerView() {
@@ -110,24 +147,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupScanButton() {
         btnScan?.setOnClickListener {
-            ensureVideoPermissionAndLoad()
-        }
-    }
-
-    private fun requiredVideoPermission(): String {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.READ_MEDIA_VIDEO
-        } else {
-            Manifest.permission.READ_EXTERNAL_STORAGE
-        }
-    }
-
-    private fun ensureVideoPermissionAndLoad() {
-        val permission = requiredVideoPermission()
-        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
-            loadVideos()
-        } else {
-            videoPermissionLauncher.launch(permission)
+            if (hasVideoPermission()) {
+                loadVideos()
+                Toast.makeText(this, "Scanning videos...", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", packageName, null)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    videoPermissionLauncher.launch(requiredVideoPermission())
+                }
+            }
         }
     }
 
@@ -139,32 +171,38 @@ class MainActivity : AppCompatActivity() {
             MediaStore.Video.Media.DURATION
         )
 
-        try {
-            contentResolver.query(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${MediaStore.Video.Media.DATE_ADDED} DESC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-                val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val title = cursor.getString(nameCol) ?: "Video"
-                    val duration = cursor.getLong(durCol)
-                    val uri = ContentUris.withAppendedId(
-                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                        id
-                    )
-                    loaded.add(VideoItem(uri, title, duration))
-                }
+        val collections = buildList {
+            add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
             }
-        } catch (ex: Exception) {
-            showEmptyState("Scan error: ${ex.message}")
-            return
+        }
+
+        for (collection in collections) {
+            try {
+                contentResolver.query(
+                    collection,
+                    projection,
+                    null,
+                    null,
+                    "${MediaStore.Video.Media.DATE_ADDED} DESC"
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                    val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val title = cursor.getString(nameCol) ?: "Video"
+                        val duration = cursor.getLong(durCol)
+                        val uri = ContentUris.withAppendedId(collection, id)
+                        if (loaded.none { it.uri == uri }) {
+                            loaded.add(VideoItem(uri, title, duration))
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
         }
 
         videoItems.clear()
