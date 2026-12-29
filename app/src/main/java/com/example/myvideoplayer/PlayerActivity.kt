@@ -186,7 +186,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyOpenTransition()
+        applyWindowTransition(isOpen = true)
         enableFullScreenImmersion()
         setContentView(R.layout.activity_player)
 
@@ -224,11 +224,16 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyOpenTransition() {
+    private fun applyWindowTransition(isOpen: Boolean) {
         try {
+            val transitionType = if (isOpen) {
+                Activity.OVERRIDE_TRANSITION_OPEN
+            } else {
+                Activity.OVERRIDE_TRANSITION_CLOSE
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 overrideActivityTransition(
-                    Activity.OVERRIDE_TRANSITION_OPEN,
+                    transitionType,
                     android.R.anim.fade_in,
                     android.R.anim.fade_out
                 )
@@ -247,22 +252,13 @@ class PlayerActivity : AppCompatActivity() {
             ?.setDuration(140L)
             ?.setInterpolator(AccelerateDecelerateInterpolator())
             ?.withEndAction {
+                applyWindowTransition(isOpen = false)
                 finish()
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        overrideActivityTransition(
-                            Activity.OVERRIDE_TRANSITION_CLOSE,
-                            android.R.anim.fade_in,
-                            android.R.anim.fade_out
-                        )
-                    } else {
-                        @Suppress("DEPRECATION")
-                        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-                    }
-                } catch (_: Exception) {
-                }
             }
-            ?.start() ?: finish()
+            ?.start() ?: run {
+            applyWindowTransition(isOpen = false)
+            finish()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
