@@ -6,7 +6,9 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -350,17 +352,34 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun makeGreenIconBoxDrawable(): GradientDrawable {
-        return GradientDrawable(
+    private fun makeGlossyFolderDrawable(): Drawable {
+        val base = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
-                Color.parseColor("#44B664"),
-                Color.parseColor("#1F7A3B")
+                Color.parseColor("#7A55C878"),
+                Color.parseColor("#66248A42"),
+                Color.parseColor("#59135226")
+            )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14f).toFloat()
+            setStroke(dp(1.5f), Color.parseColor("#99B8F2B8"))
+        }
+
+        val gloss = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(
+                Color.parseColor("#4DFFFFFF"),
+                Color.parseColor("#12FFFFFF"),
+                Color.TRANSPARENT
             )
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(12f).toFloat()
-            setStroke(dp(1.2f), Color.parseColor("#998CE89E"))
+        }
+
+        return LayerDrawable(arrayOf(base, gloss)).apply {
+            setLayerInset(1, dp(2f), dp(2f), dp(2f), dp(26f))
         }
     }
 
@@ -417,7 +436,8 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply {
                     marginEnd = dp(16f)
                 }
-                background = makeGreenIconBoxDrawable()
+                background = makeGlossyFolderDrawable()
+                alpha = 0.85f
             }
 
             val ivIcon = ImageView(context).apply {
@@ -426,7 +446,15 @@ class MainActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT
                 )
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                val resId = resolveDrawable("ic_folder", "ic_folder_zeno", "folder_icon")
+                alpha = 0.9f
+                val resId = resolveDrawable(
+                    "ic_folder",
+                    "ic_folder_zeno",
+                    "folder_icon",
+                    "bg_folder_icon",
+                    "folder_tile",
+                    "ic_zeno_folder"
+                )
                 if (resId != 0) setImageResource(resId)
             }
             iconBox.addView(ivIcon)
@@ -500,7 +528,8 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(dp(52f), dp(52f)).apply {
                     marginEnd = dp(14f)
                 }
-                background = makeGreenIconBoxDrawable()
+                background = makeGlossyFolderDrawable()
+                alpha = 0.85f
             }
 
             val ivIcon = ImageView(context).apply {
@@ -509,6 +538,7 @@ class MainActivity : AppCompatActivity() {
                     FrameLayout.LayoutParams.MATCH_PARENT
                 )
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
+                alpha = 0.9f
                 val resId = resolveDrawable("ic_video", "ic_play", "ic_file_video")
                 if (resId != 0) {
                     setImageResource(resId)
