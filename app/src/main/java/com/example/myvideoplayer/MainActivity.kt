@@ -76,6 +76,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_home)
 
         val rootView = findViewById<View>(R.id.homeRoot) ?: window.decorView
+        applyHomeWallpaper(rootView)
+
         ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.updatePadding(
@@ -116,6 +118,37 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backCallback)
 
         checkPermissionAndLoad()
+    }
+
+    private fun applyHomeWallpaper(rootView: View) {
+        val drawableNames = listOf(
+            "bg_zeno_wallpaper",
+            "zeno_wallpaper",
+            "home_wallpaper",
+            "wallpaper"
+        )
+        var wallpaperResId = 0
+        for (name in drawableNames) {
+            val id = resources.getIdentifier(name, "drawable", packageName)
+            if (id != 0) {
+                wallpaperResId = id
+                break
+            }
+        }
+        if (wallpaperResId == 0) return
+
+        val wallpaperView = findViewByPossibleNames(
+            rootView,
+            listOf("ivWallpaper", "bgWallpaper", "ivHomeWallpaper", "imgWallpaper")
+        ) as? ImageView
+
+        if (wallpaperView != null) {
+            wallpaperView.setImageResource(wallpaperResId)
+            wallpaperView.scaleType = ImageView.ScaleType.CENTER_CROP
+            wallpaperView.visibility = View.VISIBLE
+        } else {
+            rootView.setBackgroundResource(wallpaperResId)
+        }
     }
 
     private fun returnToFoldersHome(): Boolean {
