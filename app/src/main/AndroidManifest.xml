@@ -16,7 +16,7 @@
             android:name=".SplashActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
-            android:theme="@style/Theme.ZenoPlayer.NoAnim">
+            android:theme="@style/Theme.ZenoPlayer.Splash">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
