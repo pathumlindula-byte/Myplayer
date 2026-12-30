@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.zeno.player"
+    namespace = "com.example.myvideoplayer"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.zeno.player"
+        applicationId = "com.example.myvideoplayer"
         minSdk = 24
         targetSdk = 35
         versionCode = 1
