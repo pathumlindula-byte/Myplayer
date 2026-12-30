@@ -25,6 +25,18 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
+    <ImageButton
+        android:id="@+id/btnUnlockFloating"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_zeno_hex_btn"
+        android:contentDescription="Unlock"
+        android:src="@android:drawable/ic_lock_idle_lock"
+        android:visibility="gone"
+        app:tint="#59FFAE" />
+
     <RelativeLayout
         android:id="@+id/controlsOverlay"
         android:layout_width="match_parent"
@@ -177,6 +189,7 @@
                     android:background="@drawable/bg_zeno_hex_btn"
                     android:contentDescription="Skip Forward"
                     android:src="@android:drawable/ic_media_ff"
+                    android:visibility="gone"
                     app:tint="#59FFAE" />
             </LinearLayout>
         </LinearLayout>
