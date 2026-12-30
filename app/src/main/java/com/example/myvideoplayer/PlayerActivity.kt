@@ -45,6 +45,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var playerView: PlayerView
     private lateinit var controlsOverlay: RelativeLayout
     private lateinit var tvCenterFeedback: TextView
+    private lateinit var btnUnlockFloating: ImageButton
 
     private lateinit var btnBack: ImageButton
     private lateinit var tvTitle: TextView
@@ -58,7 +59,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnCrop: ImageButton
     private lateinit var btnRotate: ImageButton
     private lateinit var btnPrev: ImageButton
-    private lateinit var btnSkipForward: ImageButton
+    private var btnSkipForward: ImageButton? = null
 
     private lateinit var tvCurrentTime: TextView
     private lateinit var seekBar: SeekBar
@@ -86,7 +87,7 @@ class PlayerActivity : AppCompatActivity() {
     private val speeds = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
 
     private var currentScale = 1.0f
-    private val minScale = 1.0f
+    private val minScale = 0.6f
     private val maxScale = 3.0f
     private var resizeModeIndex = 0
 
@@ -103,6 +104,9 @@ class PlayerActivity : AppCompatActivity() {
 
     private val feedbackHandler = Handler(Looper.getMainLooper())
     private val hideFeedbackRunnable = Runnable { tvCenterFeedback.visibility = View.GONE }
+
+    private val unlockBtnHandler = Handler(Looper.getMainLooper())
+    private val hideUnlockBtnRunnable = Runnable { btnUnlockFloating.visibility = View.GONE }
 
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleGestureDetector: ScaleGestureDetector
@@ -163,6 +167,7 @@ class PlayerActivity : AppCompatActivity() {
         playerView = findViewById(R.id.playerView)
         controlsOverlay = findViewById(R.id.controlsOverlay)
         tvCenterFeedback = findViewById(R.id.tvCenterFeedback)
+        btnUnlockFloating = findViewById(R.id.btnUnlockFloating)
 
         btnBack = findViewById(R.id.btnBack)
         tvTitle = findViewById(R.id.tvTitle)
@@ -179,6 +184,7 @@ class PlayerActivity : AppCompatActivity() {
         btnRotate = findViewById(R.id.btnRotate)
         btnPrev = findViewById(R.id.btnPrev)
         btnSkipForward = findViewById(R.id.btnSkipForward)
+        btnSkipForward?.visibility = View.GONE
 
         tvCurrentTime = findViewById(R.id.tvCurrentTime)
         seekBar = findViewById(R.id.seekBar)
@@ -258,6 +264,11 @@ class PlayerActivity : AppCompatActivity() {
                     val duration = player.duration.coerceAtLeast(0L)
                     seekBar.max = duration.toInt()
                     tvTotalTime.text = formatTime(duration)
+                } else if (playbackState == Player.STATE_ENDED) {
+                    btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+                    if (player.repeatMode != Player.REPEAT_MODE_ONE) {
+                        setControlsVisible(true)
+                    }
                 }
             }
         })
@@ -417,14 +428,6 @@ class PlayerActivity : AppCompatActivity() {
             scheduleHideControls()
         }
 
-        btnSkipForward.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
-            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-            player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
-            showCenterFeedback("+10s")
-            scheduleHideControls()
-        }
-
         btnNext.setOnClickListener {
             if (playlistUris.size > 1) {
                 currentIndex = (currentIndex + 1) % playlistUris.size
@@ -442,7 +445,15 @@ class PlayerActivity : AppCompatActivity() {
 
         btnPlayPause.setOnClickListener {
             val player = exoPlayer ?: return@setOnClickListener
-            if (player.isPlaying) player.pause() else player.play()
+            if (player.isPlaying) {
+                player.pause()
+            } else {
+                if (player.playbackState == Player.STATE_ENDED) {
+                    player.seekTo(0L)
+                }
+                player.playWhenReady = true
+                player.play()
+            }
             scheduleHideControls()
         }
 
@@ -456,18 +467,15 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnLock.setOnClickListener {
-            isLocked = !isLocked
-            if (isLocked) {
-                setControlsVisible(false)
-                showCenterFeedback("Locked")
-            } else {
-                setControlsVisible(true)
-                showCenterFeedback("Unlocked")
-            }
+            setLockedState(true)
+        }
+
+        btnUnlockFloating.setOnClickListener {
+            setLockedState(false)
         }
 
         btnZoom.setOnClickListener {
-            currentScale = if (currentScale < 1.5f) 1.5f else 1.0f
+            currentScale = if (currentScale > 1.05f || currentScale < 0.95f) 1.0f else 1.5f
             applySurfaceScale(currentScale)
             showCenterFeedback("Zoom ${(currentScale * 100).toInt()}%")
             scheduleHideControls()
@@ -475,6 +483,7 @@ class PlayerActivity : AppCompatActivity() {
 
         btnFullScale.setOnClickListener {
             resetPinchZoom()
+            resizeModeIndex = 2
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             showCenterFeedback("Full Scale")
             scheduleHideControls()
@@ -482,6 +491,7 @@ class PlayerActivity : AppCompatActivity() {
 
         btnFullscreenResize.setOnClickListener {
             resetPinchZoom()
+            resizeModeIndex = 0
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             hideSystemBars()
             showCenterFeedback("Fit Screen")
@@ -506,6 +516,26 @@ class PlayerActivity : AppCompatActivity() {
         })
     }
 
+    private fun setLockedState(locked: Boolean) {
+        isLocked = locked
+        if (locked) {
+            setControlsVisible(false)
+            showUnlockButtonTemporary()
+            showCenterFeedback("Locked")
+        } else {
+            unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
+            btnUnlockFloating.visibility = View.GONE
+            setControlsVisible(true)
+            showCenterFeedback("Unlocked")
+        }
+    }
+
+    private fun showUnlockButtonTemporary() {
+        btnUnlockFloating.visibility = View.VISIBLE
+        unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
+        unlockBtnHandler.postDelayed(hideUnlockBtnRunnable, 4000L)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupPlayerGestures() {
         scaleGestureDetector = ScaleGestureDetector(
@@ -526,6 +556,7 @@ class PlayerActivity : AppCompatActivity() {
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                     if (isLocked) {
+                        showUnlockButtonTemporary()
                         showCenterFeedback("Locked")
                         return true
                     }
@@ -534,23 +565,40 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onDoubleTap(e: MotionEvent): Boolean {
-                    if (isLocked) return true
+                    if (isLocked) {
+                        showUnlockButtonTemporary()
+                        return true
+                    }
                     val player = exoPlayer ?: return true
                     val width = playerRoot.width.takeIf { it > 0 } ?: 1
                     val seekDeltaMs = 10_000L
 
                     when {
-                        e.x < width * 0.4f -> {
+                        e.x < width * 0.35f -> {
                             player.seekTo((player.currentPosition - seekDeltaMs).coerceAtLeast(0L))
                             showCenterFeedback("-10s")
                         }
-                        e.x > width * 0.6f -> {
+                        e.x > width * 0.65f -> {
                             val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
                             player.seekTo((player.currentPosition + seekDeltaMs).coerceAtMost(duration))
                             showCenterFeedback("+10s")
                         }
                         else -> {
-                            if (player.isPlaying) player.pause() else player.play()
+                            val isZoomedOrShrunk = currentScale > 1.05f || currentScale < 0.95f
+                            if (isZoomedOrShrunk || playerView.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+                                resetPinchZoom()
+                                resizeModeIndex = 0
+                                playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                showCenterFeedback("Reset 100%")
+                            } else if (player.playbackState == Player.STATE_ENDED) {
+                                player.seekTo(0L)
+                                player.playWhenReady = true
+                                player.play()
+                            } else if (player.isPlaying) {
+                                player.pause()
+                            } else {
+                                player.play()
+                            }
                         }
                     }
                     scheduleHideControls()
@@ -676,6 +724,7 @@ class PlayerActivity : AppCompatActivity() {
         hideControlsHandler.removeCallbacks(hideControlsRunnable)
         progressHandler.removeCallbacks(progressRunnable)
         feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
         exoPlayer?.release()
         exoPlayer = null
     }
