@@ -1,152 +1,115 @@
 package com.kaveenthsara.zenoplayer
 
-import android.app.Activity
-import android.content.ContentUris
-import android.content.Context
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.content.res.Configuration
-import android.media.AudioManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
+import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.RelativeLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import java.io.BufferedReader
-import java.io.File
-import java.io.InputStreamReader
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.hypot
 
 class PlayerActivity : AppCompatActivity() {
 
-    private data class SubtitleCue(
-        val startMs: Long,
-        val endMs: Long,
-        val text: String
-    )
-
-    private var playerRoot: View? = null
+    private lateinit var playerRoot: FrameLayout
     private lateinit var playerView: PlayerView
-    private lateinit var tvSubtitleOverlay: TextView
-    private lateinit var emptyVideoPrompt: View
-    private var btnOpenVideo: ImageButton? = null
-    private lateinit var gestureOverlay: View
+    private lateinit var controlsOverlay: RelativeLayout
     private lateinit var tvCenterFeedback: TextView
-    private lateinit var controlsOverlay: View
-    private var controlsTopGroup: View? = null
-    private var controlsBottomGroup: View? = null
-    private var btnUnlock: ImageButton? = null
 
-    private var btnBack: ImageButton? = null
-    private lateinit var tvVideoTitle: TextView
-    private var btnAudioTrack: ImageButton? = null
-    private var btnSubtitle: ImageButton? = null
-    private var btnMoreOptions: ImageButton? = null
-    private var btnDecoder: TextView? = null
-    private var btnDecoderBadge: TextView? = null
+    private lateinit var btnBack: ImageButton
+    private lateinit var tvTitle: TextView
+    private lateinit var btnAudio: ImageButton
+    private lateinit var btnSubtitle: ImageButton
+    private lateinit var btnHw: Button
+    private lateinit var btnSw: Button
 
     private var btnEqualizer: ImageButton? = null
-    private var btnSpeed: TextView? = null
-    private var btnAspectRatio: ImageButton? = null
-    private var btnRotate: ImageButton? = null
-    private var btnNextTop: ImageButton? = null
-    private var btnQuickSkip: ImageButton? = null
+    private lateinit var btnSpeed: Button
+    private lateinit var btnCrop: ImageButton
+    private lateinit var btnRotate: ImageButton
+    private lateinit var btnPrev: ImageButton
+    private lateinit var btnSkipForward: ImageButton
 
     private lateinit var tvCurrentTime: TextView
     private lateinit var seekBar: SeekBar
     private lateinit var tvTotalTime: TextView
 
-    private var btnLock: ImageButton? = null
-    private var btnRewind: ImageButton? = null
-    private var btnPrev: ImageButton? = null
-    private var btnPlayPause: ImageButton? = null
-    private var btnNext: ImageButton? = null
-    private var btnForward: ImageButton? = null
-    private var btnRepeat: ImageButton? = null
-    private var btnZoom: ImageButton? = null
-    private var btnFullScale: ImageButton? = null
-    private var btnFullscreenResize: ImageButton? = null
+    private lateinit var btnLock: ImageButton
+    private lateinit var btnRepeat: ImageButton
+    private lateinit var btnPlayPause: ImageButton
+    private lateinit var btnNext: ImageButton
+    private lateinit var btnZoom: ImageButton
+    private lateinit var btnFullScale: ImageButton
+    private lateinit var btnFullscreenResize: ImageButton
 
-    private var player: ExoPlayer? = null
-    private lateinit var audioManager: AudioManager
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    private var isSeeking = false
-    private var isControlsLocked = false
-    private var areControlsVisible = true
-    private var hasPlayedEnterAnimation = false
+    private var exoPlayer: ExoPlayer? = null
+    private var useHardwareDecoder = true
+    private var externalSubtitleUri: Uri? = null
 
     private var playlistUris: List<Uri> = emptyList()
-    private var currentIndex: Int = -1
+    private var currentIndex: Int = 0
 
-    private var speedIndex = 2
-    private val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    private var isLocked = false
+    private var controlsVisible = true
+    private var isSeeking = false
+    private var speedIndex = 0
+    private val speeds = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
 
+    private var currentScale = 1.0f
+    private val minScale = 1.0f
+    private val maxScale = 3.0f
     private var resizeModeIndex = 0
-    private val resizeModes = intArrayOf(
-        AspectRatioFrameLayout.RESIZE_MODE_FIT,
-        AspectRatioFrameLayout.RESIZE_MODE_FILL,
-        AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
-        AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
-        AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
-    )
-    private val resizeModeNames = arrayOf("Fit", "Fill", "Zoom to Fill", "Fixed W", "Fixed H")
 
-    private var currentZoomScale = 1.0f
-    private val minZoomScale = 0.75f
-    private val maxZoomScale = 2.5f
+    private val hideControlsHandler = Handler(Looper.getMainLooper())
+    private val hideControlsRunnable = Runnable { setControlsVisible(false) }
 
-    private var subtitleCues: List<SubtitleCue> = emptyList()
-    private var subtitlesEnabled = true
-
-    private var isSwipeDragging = false
-    private var swipeSide: Int = 0
-    private var swipeStartY = 0f
-    private var startBrightness = 0.5f
-    private var startVolume = 0
-
-    private var isPinching = false
-    private var twoFingerStartSpan = 0f
-    private var twoFingerStartScale = 1.0f
-
-    private val pickVideoLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) {
-            playlistUris = listOf(uri)
-            currentIndex = 0
-            playAtIndex(0)
+    private val progressHandler = Handler(Looper.getMainLooper())
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            updateProgress()
+            progressHandler.postDelayed(this, 500L)
         }
     }
 
-    private val pickSubtitleLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
+    private val feedbackHandler = Handler(Looper.getMainLooper())
+    private val hideFeedbackRunnable = Runnable { tvCenterFeedback.visibility = View.GONE }
+
+    private lateinit var gestureDetector: GestureDetector
+    private lateinit var scaleGestureDetector: ScaleGestureDetector
+
+    private val subtitlePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            uri ?: return@registerForActivityResult
             try {
                 contentResolver.takePersistableUriPermission(
                     uri,
@@ -154,641 +117,285 @@ class PlayerActivity : AppCompatActivity() {
                 )
             } catch (_: Exception) {
             }
-            loadSubtitleFromUri(uri)
+            externalSubtitleUri = uri
+            val player = exoPlayer ?: return@registerForActivityResult
+            val pos = player.currentPosition
+            val shouldPlay = player.playWhenReady
+            val currentUri = playlistUris.getOrNull(currentIndex) ?: intent?.data ?: return@registerForActivityResult
+            player.setMediaItem(buildMediaItem(currentUri, uri), pos)
+            player.prepare()
+            player.playWhenReady = shouldPlay
+            showCenterFeedback("Subtitle Loaded")
         }
-    }
-
-    private val progressRunnable = object : Runnable {
-        override fun run() {
-            updateProgress()
-            updateSubtitleOverlay()
-            mainHandler.postDelayed(this, 250L)
-        }
-    }
-
-    private val hideControlsRunnable = Runnable {
-        if (!isControlsLocked && player?.isPlaying == true) {
-            setControlsVisible(false)
-        }
-    }
-
-    private val hideFeedbackRunnable = Runnable {
-        tvCenterFeedback.animate().cancel()
-        tvCenterFeedback.animate()
-            .alpha(0f)
-            .setDuration(140L)
-            .withEndAction {
-                tvCenterFeedback.visibility = View.GONE
-                tvCenterFeedback.alpha = 1f
-            }
-            .start()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        applyWindowTransition(isOpen = true)
-        enableFullScreenImmersion()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
 
-        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        startBrightness = getCurrentBrightness()
-
+        loadPlaylistFromIntent()
         bindViews()
-        setupButtonAnimations()
-        setupListeners()
-        initPlayer()
+        hideSystemBars()
+        buildPlayer(startPositionMs = 0L, playWhenReady = true)
+        setDecoderBadge(isHw = true)
+        setupButtons()
+        setupPlayerGestures()
+        setControlsVisible(true)
+    }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (isControlsLocked) {
-                    showCenterFeedback("Locked")
-                } else {
-                    finishWithTransition()
-                }
-            }
-        })
+    private fun loadPlaylistFromIntent() {
+        val extrasList = intent?.getStringArrayListExtra("playlist_uris")
+            ?.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+            .orEmpty()
 
-        val initialUri = intent?.data
-        if (initialUri != null) {
-            buildFolderPlaylist(initialUri)
-            if (currentIndex >= 0 && playlistUris.isNotEmpty()) {
-                playAtIndex(currentIndex)
-            } else {
-                playlistUris = listOf(initialUri)
-                currentIndex = 0
-                playAtIndex(0)
-            }
-        } else {
-            showEmptyPrompt(true)
-            animatePlayerEnterOnce()
+        val primaryUri = intent?.data ?: intent?.getStringExtra("video_uri")?.let(Uri::parse)
+        playlistUris = when {
+            extrasList.isNotEmpty() -> extrasList
+            primaryUri != null -> listOf(primaryUri)
+            else -> emptyList()
         }
-    }
-
-    private fun applyWindowTransition(isOpen: Boolean) {
-        try {
-            val transitionType = if (isOpen) {
-                Activity.OVERRIDE_TRANSITION_OPEN
-            } else {
-                Activity.OVERRIDE_TRANSITION_CLOSE
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                overrideActivityTransition(
-                    transitionType,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun finishWithTransition() {
-        playerRoot?.animate()?.cancel()
-        playerRoot?.animate()
-            ?.alpha(0f)
-            ?.setDuration(140L)
-            ?.setInterpolator(AccelerateDecelerateInterpolator())
-            ?.withEndAction {
-                applyWindowTransition(isOpen = false)
-                finish()
-            }
-            ?.start() ?: run {
-            applyWindowTransition(isOpen = false)
-            finish()
-        }
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            enableFullScreenImmersion()
-        }
-    }
-
-    private fun enableFullScreenImmersion() {
-        try {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val lp = window.attributes
-                lp.layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                window.attributes = lp
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.setDecorFitsSystemWindows(false)
-                window.insetsController?.let { controller ->
-                    controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                    controller.systemBarsBehavior =
-                        WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                window.decorView.systemUiVisibility = (
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_FULLSCREEN
-                    )
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun applyVideoZoomScale(scale: Float, showToastLabel: Boolean = true) {
-        val clamped = scale.coerceIn(minZoomScale, maxZoomScale)
-        currentZoomScale = clamped
-        val targetView: View = playerView.videoSurfaceView ?: playerView
-        targetView.scaleX = clamped
-        targetView.scaleY = clamped
-        if (showToastLabel) {
-            val pct = (clamped * 100f).toInt()
-            showCenterFeedback("Zoom $pct%")
-        }
-    }
-
-    private fun resetZoomToFit() {
-        currentZoomScale = 1.0f
-        resizeModeIndex = 0
-        playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        val targetView: View = playerView.videoSurfaceView ?: playerView
-        targetView.scaleX = 1.0f
-        targetView.scaleY = 1.0f
-    }
-
-    private fun <T : View> findViewByName(name: String): T? {
-        val id = resources.getIdentifier(name, "id", packageName)
-        if (id == 0) return null
-        @Suppress("UNCHECKED_CAST")
-        return findViewById<View>(id) as? T
+        val extraIdx = intent?.getIntExtra("video_index", 0) ?: 0
+        currentIndex = if (playlistUris.isEmpty()) 0 else extraIdx.coerceIn(0, playlistUris.lastIndex)
     }
 
     private fun bindViews() {
-        playerRoot = findViewByName<View>("playerRoot")
-        playerView = findViewByName<PlayerView>("playerView") ?: PlayerView(this)
-        tvSubtitleOverlay = findViewByName<TextView>("tvSubtitleOverlay") ?: TextView(this)
-        emptyVideoPrompt = findViewByName<View>("emptyVideoPrompt") ?: View(this)
-        btnOpenVideo = findViewByName<ImageButton>("btnOpenVideo")
-        gestureOverlay = findViewByName<View>("gestureOverlay") ?: View(this)
-        tvCenterFeedback = findViewByName<TextView>("tvCenterFeedback") ?: TextView(this)
-        controlsOverlay = findViewByName<View>("controlsOverlay") ?: View(this)
-        controlsTopGroup = findViewByName<View>("controlsTopGroup")
-        controlsBottomGroup = findViewByName<View>("controlsBottomGroup")
-        btnUnlock = findViewByName<ImageButton>("btnUnlock")
+        playerRoot = findViewById(R.id.playerRoot)
+        playerView = findViewById(R.id.playerView)
+        controlsOverlay = findViewById(R.id.controlsOverlay)
+        tvCenterFeedback = findViewById(R.id.tvCenterFeedback)
 
-        btnBack = findViewByName<ImageButton>("btnBack")
-        tvVideoTitle = findViewByName<TextView>("tvVideoTitle") ?: TextView(this)
-        tvVideoTitle.isSelected = true
-        btnAudioTrack = findViewByName<ImageButton>("btnAudioTrack")
-        btnSubtitle = findViewByName<ImageButton>("btnSubtitle")
-        btnMoreOptions = findViewByName<ImageButton>("btnMoreOptions")
-        btnDecoder = findViewByName<TextView>("btnDecoder")
-        btnDecoderBadge = findViewByName<TextView>("btnDecoderBadge")
+        btnBack = findViewById(R.id.btnBack)
+        tvTitle = findViewById(R.id.tvTitle)
+        btnAudio = findViewById(R.id.btnAudio)
+        btnSubtitle = findViewById(R.id.btnSubtitle)
+        btnHw = findViewById(R.id.btnHw)
+        btnSw = findViewById(R.id.btnSw)
 
-        btnEqualizer = findViewByName<ImageButton>("btnEqualizer")
-        btnSpeed = findViewByName<TextView>("btnSpeed")
-        btnAspectRatio = findViewByName<ImageButton>("btnAspectRatio")
-        btnRotate = findViewByName<ImageButton>("btnRotate")
-        btnNextTop = findViewByName<ImageButton>("btnNextTop")
-        btnQuickSkip = findViewByName<ImageButton>("btnQuickSkip")
+        btnEqualizer = findViewById(R.id.btnEqualizer)
+        btnEqualizer?.visibility = View.GONE
 
-        tvCurrentTime = findViewByName<TextView>("tvCurrentTime") ?: TextView(this)
-        seekBar = findViewByName<SeekBar>("seekBar") ?: SeekBar(this)
-        tvTotalTime = findViewByName<TextView>("tvTotalTime") ?: TextView(this)
+        btnSpeed = findViewById(R.id.btnSpeed)
+        btnCrop = findViewById(R.id.btnCrop)
+        btnRotate = findViewById(R.id.btnRotate)
+        btnPrev = findViewById(R.id.btnPrev)
+        btnSkipForward = findViewById(R.id.btnSkipForward)
 
-        btnLock = findViewByName<ImageButton>("btnLock")
-        btnRewind = findViewByName<ImageButton>("btnRewind")
-        btnPrev = findViewByName<ImageButton>("btnPrev")
-        btnPlayPause = findViewByName<ImageButton>("btnPlayPause")
-        btnNext = findViewByName<ImageButton>("btnNext")
-        btnForward = findViewByName<ImageButton>("btnForward")
-        btnRepeat = findViewByName<ImageButton>("btnRepeat")
-        btnZoom = findViewByName<ImageButton>("btnZoom")
-        btnFullScale = findViewByName<ImageButton>("btnFullScale")
-        btnFullscreenResize = findViewByName<ImageButton>("btnFullscreenResize")
+        tvCurrentTime = findViewById(R.id.tvCurrentTime)
+        seekBar = findViewById(R.id.seekBar)
+        tvTotalTime = findViewById(R.id.tvTotalTime)
+
+        btnLock = findViewById(R.id.btnLock)
+        btnRepeat = findViewById(R.id.btnRepeat)
+        btnPlayPause = findViewById(R.id.btnPlayPause)
+        btnNext = findViewById(R.id.btnNext)
+        btnZoom = findViewById(R.id.btnZoom)
+        btnFullScale = findViewById(R.id.btnFullScale)
+        btnFullscreenResize = findViewById(R.id.btnFullscreenResize)
     }
 
-    private fun setupButtonAnimations() {
-        val views = listOfNotNull(
-            btnOpenVideo,
-            btnUnlock,
-            btnBack,
-            btnAudioTrack,
-            btnSubtitle,
-            btnMoreOptions,
-            btnDecoder,
-            btnDecoderBadge,
-            btnEqualizer,
-            btnSpeed,
-            btnAspectRatio,
-            btnRotate,
-            btnNextTop,
-            btnQuickSkip,
-            btnLock,
-            btnRewind,
-            btnPrev,
-            btnPlayPause,
-            btnNext,
-            btnForward,
-            btnRepeat,
-            btnZoom,
-            btnFullScale,
-            btnFullscreenResize
-        )
-        attachPressBounce(*views.toTypedArray())
-    }
-
-    private fun attachPressBounce(vararg views: View) {
-        val interpolator = AccelerateDecelerateInterpolator()
-        for (v in views) {
-            v.setOnTouchListener { view, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        view.animate().cancel()
-                        view.animate()
-                            .alpha(0.75f)
-                            .scaleX(0.96f)
-                            .scaleY(0.96f)
-                            .setDuration(75L)
-                            .setInterpolator(interpolator)
-                            .start()
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        view.animate().cancel()
-                        view.animate()
-                            .alpha(1f)
-                            .scaleX(1f)
-                            .scaleY(1f)
-                            .setDuration(130L)
-                            .setInterpolator(interpolator)
-                            .start()
-                    }
-                }
-                false
+    private fun buildMediaItem(uri: Uri, subtitleUri: Uri?): MediaItem {
+        val builder = MediaItem.Builder().setUri(uri)
+        if (subtitleUri != null) {
+            val mimeType = when {
+                subtitleUri.toString().endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
+                subtitleUri.toString().endsWith(".ass", true) ||
+                    subtitleUri.toString().endsWith(".ssa", true) -> MimeTypes.TEXT_SSA
+                else -> MimeTypes.APPLICATION_SUBRIP
             }
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(subtitleUri)
+                .setMimeType(mimeType)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            builder.setSubtitleConfigurations(listOf(subConfig))
         }
+        return builder.build()
     }
 
-    private fun animatePlayerEnterOnce() {
-        if (hasPlayedEnterAnimation) return
-        hasPlayedEnterAnimation = true
+    private fun buildPlayer(startPositionMs: Long, playWhenReady: Boolean) {
+        progressHandler.removeCallbacks(progressRunnable)
+        exoPlayer?.release()
 
-        playerRoot?.let { root ->
-            root.alpha = 0f
-            root.animate()
-                .alpha(1f)
-                .setDuration(220L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
-                .start()
-        }
-    }
-
-    private fun animateVideoSwitch(direction: Int) {
-        val targetView: View = playerView.videoSurfaceView ?: playerView
-        val offset = if (direction >= 0) 60f else -60f
-        targetView.animate().cancel()
-        targetView.translationX = offset
-        targetView.alpha = 0.4f
-        targetView.animate()
-            .translationX(0f)
-            .alpha(1f)
-            .setDuration(200L)
-            .setInterpolator(AccelerateDecelerateInterpolator())
-            .start()
-    }
-
-    private fun animateControlsVisibility(show: Boolean) {
-        controlsOverlay.animate().cancel()
-        controlsTopGroup?.animate()?.cancel()
-        controlsBottomGroup?.animate()?.cancel()
-
-        val interpolator = AccelerateDecelerateInterpolator()
-        if (show) {
-            controlsOverlay.visibility = View.VISIBLE
-            controlsOverlay.alpha = 0f
-            controlsTopGroup?.translationY = -10f
-            controlsBottomGroup?.translationY = 10f
-
-            controlsOverlay.animate().alpha(1f).setDuration(150L).setInterpolator(interpolator).start()
-            controlsTopGroup?.animate()?.translationY(0f)?.setDuration(170L)?.setInterpolator(interpolator)?.start()
-            controlsBottomGroup?.animate()?.translationY(0f)?.setDuration(170L)?.setInterpolator(interpolator)?.start()
+        val extensionMode = if (useHardwareDecoder) {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
         } else {
-            controlsOverlay.animate()
-                .alpha(0f)
-                .setDuration(130L)
-                .setInterpolator(interpolator)
-                .withEndAction {
-                    controlsOverlay.visibility = View.GONE
-                    controlsOverlay.alpha = 1f
-                    controlsTopGroup?.translationY = 0f
-                    controlsBottomGroup?.translationY = 0f
-                }
-                .start()
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
         }
-    }
 
-    private fun initPlayer() {
-        val exo = ExoPlayer.Builder(this).build()
-        player = exo
-        playerView.player = exo
-        playerView.useController = false
-        playerView.controllerAutoShow = false
-        playerView.hideController()
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(extensionMode)
+            .setEnableDecoderFallback(true)
 
-        exo.addListener(object : Player.Listener {
+        val player = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
+            .build()
+            .also { exoPlayer = it }
+
+        playerView.player = player
+        player.repeatMode = if (btnRepeat.isSelected) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player.playbackParameters = PlaybackParameters(speeds[speedIndex])
+
+        val activeUri = playlistUris.getOrNull(currentIndex)
+        tvTitle.text = intent?.getStringExtra("video_title")
+            ?: activeUri?.lastPathSegment
+            ?: "Zeno Player"
+
+        if (activeUri != null) {
+            player.setMediaItem(buildMediaItem(activeUri, externalSubtitleUri), startPositionMs)
+            player.prepare()
+            player.playWhenReady = playWhenReady
+        }
+
+        player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                updatePlayPauseIcon(isPlaying)
-                if (isPlaying) {
-                    scheduleHideControls()
-                } else {
-                    mainHandler.removeCallbacks(hideControlsRunnable)
-                    if (!isControlsLocked) setControlsVisible(true)
-                }
+                btnPlayPause.setImageResource(
+                    if (isPlaying) android.R.drawable.ic_media_pause
+                    else android.R.drawable.ic_media_play
+                )
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                updateProgress()
-                if (playbackState == Player.STATE_ENDED && currentIndex + 1 < playlistUris.size) {
-                    playAtIndex(currentIndex + 1, direction = 1)
+                if (playbackState == Player.STATE_READY) {
+                    val duration = player.duration.coerceAtLeast(0L)
+                    seekBar.max = duration.toInt()
+                    tvTotalTime.text = formatTime(duration)
                 }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                Toast.makeText(
-                    this@PlayerActivity,
-                    "Video play කරන්න බැරි වුණා: ${error.errorCodeName}",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        })
-    }
-
-    private fun buildFolderPlaylist(targetUri: Uri) {
-        val projection = arrayOf(
-            MediaStore.Video.Media._ID,
-            MediaStore.Video.Media.DATA,
-            MediaStore.Video.Media.DATE_ADDED
-        )
-
-        val entries = mutableListOf<Pair<String?, Uri>>()
-        var targetFolder: String? = null
-
-        try {
-            contentResolver.query(
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
-                null,
-                "${MediaStore.Video.Media.DATE_ADDED} DESC"
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATA)
-
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val path = cursor.getString(dataCol)
-                    val uri = ContentUris.withAppendedId(
-                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                        id
-                    )
-                    val parentPath = if (!path.isNullOrEmpty()) File(path).parentFile?.absolutePath else null
-                    entries.add(parentPath to uri)
-                    if (uri == targetUri) {
-                        targetFolder = parentPath
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-
-        val filtered = if (targetFolder != null) {
-            entries.filter { it.first == targetFolder }.map { it.second }
-        } else {
-            emptyList()
-        }
-
-        if (filtered.isNotEmpty()) {
-            playlistUris = filtered
-            currentIndex = filtered.indexOf(targetUri).coerceAtLeast(0)
-        } else {
-            playlistUris = listOf(targetUri)
-            currentIndex = 0
-        }
-    }
-
-    private fun fingerDistance(event: MotionEvent): Float {
-        if (event.pointerCount < 2) return 0f
-        val dx = event.getX(0) - event.getX(1)
-        val dy = event.getY(0) - event.getY(1)
-        return hypot(dx.toDouble(), dy.toDouble()).toFloat()
-    }
-
-    private fun setupListeners() {
-        btnBack?.setOnClickListener { finishWithTransition() }
-
-        btnOpenVideo?.setOnClickListener {
-            pickVideoLauncher.launch("video/*")
-        }
-
-        val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (isControlsLocked) {
-                    val unlock = btnUnlock
-                    if (unlock != null) {
-                        unlock.visibility = if (unlock.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                    }
-                } else {
-                    setControlsVisible(!areControlsVisible, animate = true)
-                    if (areControlsVisible) scheduleHideControls()
-                }
-                return true
-            }
-
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                if (isControlsLocked) return true
-                val width = gestureOverlay.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-                if (e.x < width * 0.4f) {
-                    seekBy(-10_000L, "-10s")
-                } else if (e.x > width * 0.6f) {
-                    seekBy(10_000L, "+10s")
-                } else {
-                    togglePlayPause()
-                }
-                return true
             }
         })
 
-        val scaleGestureDetector = ScaleGestureDetector(
-            this,
-            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
-                    isPinching = true
-                    isSwipeDragging = false
-                    mainHandler.removeCallbacks(hideControlsRunnable)
-                    return true
-                }
+        progressHandler.post(progressRunnable)
+    }
 
-                override fun onScale(detector: ScaleGestureDetector): Boolean {
-                    applyVideoZoomScale(currentZoomScale * detector.scaleFactor)
-                    return true
-                }
+    private fun setupButtons() {
+        btnBack.setOnClickListener { finish() }
 
-                override fun onScaleEnd(detector: ScaleGestureDetector) {
-                    if (areControlsVisible) scheduleHideControls()
+        btnHw.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            useHardwareDecoder = true
+            setDecoderBadge(isHw = true)
+            buildPlayer(player.currentPosition, player.playWhenReady)
+            showCenterFeedback("HW Decoder")
+            scheduleHideControls()
+        }
+
+        btnSw.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            useHardwareDecoder = false
+            setDecoderBadge(isHw = false)
+            buildPlayer(player.currentPosition, player.playWhenReady)
+            showCenterFeedback("SW Decoder")
+            scheduleHideControls()
+        }
+
+        btnAudio.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val audioGroups = player.currentTracks.groups.filter {
+                it.type == C.TRACK_TYPE_AUDIO && it.isSupported
+            }
+            val labels = mutableListOf(
+                if (player.volume == 0f) "Unmute Audio" else "Mute Audio"
+            )
+            val actions = mutableListOf<() -> Unit>({
+                val mute = player.volume > 0f
+                player.volume = if (mute) 0f else 1f
+                showCenterFeedback(if (mute) "Muted" else "Audio On")
+            })
+
+            audioGroups.forEachIndexed { gIdx, group ->
+                for (tIdx in 0 until group.length) {
+                    if (!group.isTrackSupported(tIdx)) continue
+                    val fmt = group.getTrackFormat(tIdx)
+                    val lang = fmt.language ?: "Track ${gIdx + 1}"
+                    val label = fmt.label?.let { "$it ($lang)" } ?: "Audio ($lang)"
+                    labels.add(label)
+                    actions.add {
+                        player.volume = 1f
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
+                            .build()
+                        showCenterFeedback(label)
+                    }
                 }
             }
-        )
 
-        gestureOverlay.setOnTouchListener { v, event ->
-            try {
-                scaleGestureDetector.onTouchEvent(event)
+            AlertDialog.Builder(this)
+                .setTitle("Audio")
+                .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+                .show()
+            scheduleHideControls()
+        }
 
-                if (isControlsLocked) {
-                    if (event.pointerCount == 1) {
-                        gestureDetector.onTouchEvent(event)
-                    }
-                    if (event.actionMasked == MotionEvent.ACTION_UP) {
-                        v.performClick()
-                    }
-                    return@setOnTouchListener true
-                }
-
-                if (event.pointerCount >= 2) {
-                    isSwipeDragging = false
-                    if (!isPinching) {
-                        isPinching = true
-                        twoFingerStartSpan = fingerDistance(event).coerceAtLeast(1f)
-                        twoFingerStartScale = currentZoomScale
-                        mainHandler.removeCallbacks(hideControlsRunnable)
-                    } else if (twoFingerStartSpan > 0f) {
-                        val currentSpan = fingerDistance(event)
-                        val ratio = currentSpan / twoFingerStartSpan
-                        applyVideoZoomScale(twoFingerStartScale * ratio)
-                    }
-                    return@setOnTouchListener true
-                }
-
-                if (isPinching && event.actionMasked == MotionEvent.ACTION_POINTER_UP) {
-                    isPinching = false
-                    twoFingerStartSpan = 0f
-                    val remainingIndex = if (event.actionIndex == 0 && event.pointerCount > 1) 1 else 0
-                    if (remainingIndex < event.pointerCount) {
-                        swipeStartY = event.getY(remainingIndex)
-                    }
-                    return@setOnTouchListener true
-                }
-
-                if (!isPinching) {
-                    gestureDetector.onTouchEvent(event)
-                }
-
-                val width = v.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-                val height = v.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        isPinching = false
-                        isSwipeDragging = false
-                        swipeStartY = event.y
-                        swipeSide = if (event.x < width * 0.5f) -1 else 1
-                        startBrightness = getCurrentBrightness()
-                        startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (!isPinching) {
-                            val dy = swipeStartY - event.y
-                            if (!isSwipeDragging && abs(dy) > 28f) {
-                                isSwipeDragging = true
-                                mainHandler.removeCallbacks(hideControlsRunnable)
-                            }
-                            if (isSwipeDragging) {
-                                val deltaFraction = dy / (height * 0.65f)
-                                if (swipeSide == -1) {
-                                    val newBright = (startBrightness + deltaFraction).coerceIn(0.05f, 1.0f)
-                                    setWindowBrightness(newBright)
-                                    showCenterFeedback("Brightness ${(newBright * 100).toInt()}%")
-                                } else {
-                                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                                    val targetVol = (startVolume + (deltaFraction * maxVol).toInt()).coerceIn(0, maxVol)
-                                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
-                                    val percent = ((targetVol * 100f) / maxVol).toInt()
-                                    showCenterFeedback("Volume $percent%")
-                                }
-                            }
-                        }
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        isSwipeDragging = false
-                        isPinching = false
-                        twoFingerStartSpan = 0f
-                        if (areControlsVisible) scheduleHideControls()
-                        if (event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
-                    }
-                }
-            } catch (ex: Exception) {
-                Toast.makeText(this@PlayerActivity, "Touch error: ${ex.message}", Toast.LENGTH_SHORT).show()
+        btnSubtitle.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val textGroups = player.currentTracks.groups.filter {
+                it.type == C.TRACK_TYPE_TEXT && it.isSupported
             }
-            true
-        }
+            val labels = mutableListOf(
+                "Off (Disable Subtitles)",
+                "Load External Subtitle (.srt/.vtt)"
+            )
+            val actions = mutableListOf<() -> Unit>(
+                {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                    showCenterFeedback("Subtitles Off")
+                },
+                {
+                    subtitlePickerLauncher.launch(arrayOf("*/*"))
+                }
+            )
 
-        btnPlayPause?.setOnClickListener {
-            togglePlayPause()
-            scheduleHideControls()
-        }
-
-        btnRewind?.setOnClickListener {
-            seekBy(-10_000L, "-10s")
-            scheduleHideControls()
-        }
-
-        btnForward?.setOnClickListener {
-            seekBy(10_000L, "+10s")
-            scheduleHideControls()
-        }
-
-        btnQuickSkip?.setOnClickListener {
-            seekBy(85_000L, "+85s")
-            scheduleHideControls()
-        }
-
-        btnPrev?.setOnClickListener {
-            if (playlistUris.isNotEmpty() && currentIndex > 0) {
-                playAtIndex(currentIndex - 1, direction = -1)
-            } else {
-                player?.seekTo(0L)
-                showCenterFeedback("Restart")
+            textGroups.forEachIndexed { gIdx, group ->
+                for (tIdx in 0 until group.length) {
+                    if (!group.isTrackSupported(tIdx)) continue
+                    val fmt = group.getTrackFormat(tIdx)
+                    val lang = fmt.language ?: "Track ${gIdx + 1}"
+                    val label = fmt.label?.let { "$it ($lang)" } ?: "Subtitle ($lang)"
+                    labels.add(label)
+                    actions.add {
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
+                            .build()
+                        showCenterFeedback(label)
+                    }
+                }
             }
+
+            AlertDialog.Builder(this)
+                .setTitle("Subtitles")
+                .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+                .show()
             scheduleHideControls()
         }
 
-        val nextAction = View.OnClickListener {
-            if (playlistUris.isNotEmpty() && currentIndex + 1 < playlistUris.size) {
-                playAtIndex(currentIndex + 1, direction = 1)
-            } else {
-                showCenterFeedback("Last Video")
-            }
-            scheduleHideControls()
-        }
-        btnNext?.setOnClickListener(nextAction)
-        btnNextTop?.setOnClickListener(nextAction)
-
-        btnSpeed?.setOnClickListener {
+        btnSpeed.setOnClickListener {
             speedIndex = (speedIndex + 1) % speeds.size
-            val newSpeed = speeds[speedIndex]
-            player?.setPlaybackSpeed(newSpeed)
-            btnSpeed?.text = if (newSpeed % 1f == 0f) "${newSpeed.toInt()}X" else "${newSpeed}X"
-            showCenterFeedback("${newSpeed}x")
+            val speed = speeds[speedIndex]
+            exoPlayer?.playbackParameters = PlaybackParameters(speed)
+            btnSpeed.text = "${speed.toString().removeSuffix(".0")}X"
+            showCenterFeedback("${speed}X")
             scheduleHideControls()
         }
 
-        btnRotate?.setOnClickListener {
-            val currentOrientation = resources.configuration.orientation
-            requestedOrientation = if (currentOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+        btnCrop.setOnClickListener {
+            resetPinchZoom()
+            resizeModeIndex = (resizeModeIndex + 1) % 3
+            playerView.resizeMode = when (resizeModeIndex) {
+                0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }
+            showCenterFeedback("Aspect Updated")
+            scheduleHideControls()
+        }
+
+        btnRotate.setOnClickListener {
+            requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
                 ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             } else {
                 ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -796,365 +403,280 @@ class PlayerActivity : AppCompatActivity() {
             scheduleHideControls()
         }
 
-        val cycleResizeMode = View.OnClickListener {
-            resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size
-            playerView.resizeMode = resizeModes[resizeModeIndex]
-            if (resizeModeIndex == 0) {
-                applyVideoZoomScale(1.0f, showToastLabel = false)
-            } else if (resizeModeIndex == 2) {
-                applyVideoZoomScale(1.25f, showToastLabel = false)
-            }
-            showCenterFeedback(resizeModeNames[resizeModeIndex])
-            scheduleHideControls()
-        }
-        btnAspectRatio?.setOnClickListener(cycleResizeMode)
-        btnZoom?.setOnClickListener(cycleResizeMode)
-        btnFullScale?.setOnClickListener(cycleResizeMode)
-        btnFullscreenResize?.setOnClickListener(cycleResizeMode)
-
-        btnRepeat?.setOnClickListener {
-            val exo = player ?: return@setOnClickListener
-            val nextMode = when (exo.repeatMode) {
-                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
-                Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
-                else -> Player.REPEAT_MODE_OFF
-            }
-            exo.repeatMode = nextMode
-            val label = when (nextMode) {
-                Player.REPEAT_MODE_ONE -> "Repeat One"
-                Player.REPEAT_MODE_ALL -> "Repeat All"
-                else -> "Repeat Off"
-            }
-            showCenterFeedback(label)
-            scheduleHideControls()
-        }
-
-        btnLock?.setOnClickListener {
-            isControlsLocked = true
-            controlsOverlay.animate().cancel()
-            controlsOverlay.visibility = View.GONE
-            btnUnlock?.visibility = View.VISIBLE
-            showCenterFeedback("Controls Locked")
-        }
-
-        btnUnlock?.setOnClickListener {
-            isControlsLocked = false
-            btnUnlock?.visibility = View.GONE
-            setControlsVisible(true, animate = true)
-            showCenterFeedback("Controls Unlocked")
-            scheduleHideControls()
-        }
-
-        btnAudioTrack?.setOnClickListener {
-            showCenterFeedback("Audio Track")
-            scheduleHideControls()
-        }
-
-        btnSubtitle?.setOnClickListener {
-            if (subtitleCues.isEmpty()) {
-                pickSubtitleLauncher.launch(arrayOf("*/*", "application/x-subrip", "text/plain"))
+        btnPrev.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            if (playlistUris.size > 1 && player.currentPosition < 3_000L) {
+                currentIndex = if (currentIndex - 1 < 0) playlistUris.lastIndex else currentIndex - 1
+                externalSubtitleUri = null
+                buildPlayer(0L, true)
+                showCenterFeedback("Previous Video")
             } else {
-                subtitlesEnabled = !subtitlesEnabled
-                if (!subtitlesEnabled) {
-                    tvSubtitleOverlay.visibility = View.GONE
-                }
-                showCenterFeedback(if (subtitlesEnabled) "Subtitles On" else "Subtitles Off")
+                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                showCenterFeedback("-10s")
             }
             scheduleHideControls()
         }
 
-        btnSubtitle?.setOnLongClickListener {
-            pickSubtitleLauncher.launch(arrayOf("*/*", "application/x-subrip", "text/plain"))
-            true
-        }
-
-        btnMoreOptions?.setOnClickListener {
-            pickVideoLauncher.launch("video/*")
+        btnSkipForward.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+            player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
+            showCenterFeedback("+10s")
             scheduleHideControls()
         }
 
-        btnEqualizer?.setOnClickListener {
-            try {
-                startActivity(Intent("android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL"))
-            } catch (_: Exception) {
-                showCenterFeedback("Equalizer unavailable")
+        btnNext.setOnClickListener {
+            if (playlistUris.size > 1) {
+                currentIndex = (currentIndex + 1) % playlistUris.size
+                externalSubtitleUri = null
+                buildPlayer(0L, true)
+                showCenterFeedback("Next Video")
+            } else {
+                val player = exoPlayer ?: return@setOnClickListener
+                val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
+                showCenterFeedback("+10s")
             }
             scheduleHideControls()
         }
 
-        btnDecoder?.setOnClickListener {
-            showCenterFeedback("HW Decoder")
+        btnPlayPause.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            if (player.isPlaying) player.pause() else player.play()
             scheduleHideControls()
         }
 
-        btnDecoderBadge?.setOnClickListener {
-            showCenterFeedback("SW Badge")
+        btnRepeat.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val nextRepeat = player.repeatMode != Player.REPEAT_MODE_ONE
+            btnRepeat.isSelected = nextRepeat
+            player.repeatMode = if (nextRepeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            showCenterFeedback(if (nextRepeat) "Repeat One" else "Repeat Off")
+            scheduleHideControls()
+        }
+
+        btnLock.setOnClickListener {
+            isLocked = !isLocked
+            if (isLocked) {
+                setControlsVisible(false)
+                showCenterFeedback("Locked")
+            } else {
+                setControlsVisible(true)
+                showCenterFeedback("Unlocked")
+            }
+        }
+
+        btnZoom.setOnClickListener {
+            currentScale = if (currentScale < 1.5f) 1.5f else 1.0f
+            applySurfaceScale(currentScale)
+            showCenterFeedback("Zoom ${(currentScale * 100).toInt()}%")
+            scheduleHideControls()
+        }
+
+        btnFullScale.setOnClickListener {
+            resetPinchZoom()
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            showCenterFeedback("Full Scale")
+            scheduleHideControls()
+        }
+
+        btnFullscreenResize.setOnClickListener {
+            resetPinchZoom()
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            hideSystemBars()
+            showCenterFeedback("Fit Screen")
             scheduleHideControls()
         }
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    val duration = player?.duration?.takeIf { it > 0L } ?: 0L
-                    val targetPos = (duration * progress) / 1000L
-                    tvCurrentTime.text = formatTime(targetPos)
-                }
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) tvCurrentTime.text = formatTime(progress.toLong())
             }
 
-            override fun onStartTrackingTouch(sb: SeekBar?) {
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = true
-                mainHandler.removeCallbacks(hideControlsRunnable)
+                hideControlsHandler.removeCallbacks(hideControlsRunnable)
             }
 
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                val duration = player?.duration?.takeIf { it > 0L } ?: 0L
-                val targetPos = (duration * (sb?.progress ?: 0)) / 1000L
-                player?.seekTo(targetPos)
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = false
+                exoPlayer?.seekTo((seekBar?.progress ?: 0).toLong())
                 scheduleHideControls()
             }
         })
     }
 
-    private fun playAtIndex(index: Int, direction: Int = 0) {
-        if (index !in playlistUris.indices) return
-        val shouldAnimateSwitch = currentIndex != -1 && currentIndex != index && direction != 0
-        currentIndex = index
-        val uri = playlistUris[index]
-        subtitleCues = emptyList()
-        tvSubtitleOverlay.visibility = View.GONE
-        resetZoomToFit()
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupPlayerGestures() {
+        scaleGestureDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    if (isLocked) return false
+                    currentScale = (currentScale * detector.scaleFactor).coerceIn(minScale, maxScale)
+                    applySurfaceScale(currentScale)
+                    showCenterFeedback("Zoom ${(currentScale * 100).toInt()}%")
+                    return true
+                }
+            }
+        )
 
-        showEmptyPrompt(false)
-        tvVideoTitle.text = uri.lastPathSegment?.substringAfterLast('/') ?: "Zeno Player"
-        player?.apply {
-            setMediaItem(MediaItem.fromUri(uri))
-            prepare()
-            playWhenReady = true
-        }
-        if (shouldAnimateSwitch) {
-            animateVideoSwitch(direction)
-        }
-        setControlsVisible(true, animate = !hasPlayedEnterAnimation)
-        animatePlayerEnterOnce()
-        scheduleHideControls()
-    }
-
-    private fun loadSubtitleFromUri(uri: Uri) {
-        try {
-            val cues = mutableListOf<SubtitleCue>()
-            contentResolver.openInputStream(uri)?.use { inputStream ->
-                val reader = BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8))
-                var line: String?
-                var currentStart: Long? = null
-                var currentEnd: Long? = null
-                val textLines = mutableListOf<String>()
-
-                fun flushCue() {
-                    val s = currentStart
-                    val e = currentEnd
-                    if (s != null && e != null && textLines.isNotEmpty()) {
-                        cues.add(SubtitleCue(s, e, textLines.joinToString("\n").trim()))
+        gestureDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (isLocked) {
+                        showCenterFeedback("Locked")
+                        return true
                     }
-                    currentStart = null
-                    currentEnd = null
-                    textLines.clear()
+                    toggleControls()
+                    return true
                 }
 
-                while (true) {
-                    line = reader.readLine() ?: break
-                    val trimmed = line.trim()
-                    if (trimmed.isEmpty()) {
-                        flushCue()
-                        continue
-                    }
-                    if (trimmed.contains("-->")) {
-                        flushCue()
-                        val parts = trimmed.split("-->")
-                        if (parts.size == 2) {
-                            currentStart = parseSrtTimestamp(parts[0].trim())
-                            currentEnd = parseSrtTimestamp(parts[1].substringBefore(" ").trim())
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (isLocked) return true
+                    val player = exoPlayer ?: return true
+                    val width = playerRoot.width.takeIf { it > 0 } ?: 1
+                    val seekDeltaMs = 10_000L
+
+                    when {
+                        e.x < width * 0.4f -> {
+                            player.seekTo((player.currentPosition - seekDeltaMs).coerceAtLeast(0L))
+                            showCenterFeedback("-10s")
                         }
-                    } else if (currentStart != null && !trimmed.matches(Regex("^\\d+$"))) {
-                        textLines.add(trimmed.replace(Regex("<[^>]*>"), ""))
+                        e.x > width * 0.6f -> {
+                            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                            player.seekTo((player.currentPosition + seekDeltaMs).coerceAtMost(duration))
+                            showCenterFeedback("+10s")
+                        }
+                        else -> {
+                            if (player.isPlaying) player.pause() else player.play()
+                        }
                     }
+                    scheduleHideControls()
+                    return true
                 }
-                flushCue()
             }
+        )
 
-            subtitleCues = cues
-            subtitlesEnabled = cues.isNotEmpty()
-            if (cues.isNotEmpty()) {
-                showCenterFeedback("Subtitle Loaded (${cues.size})")
-            } else {
-                showCenterFeedback("Invalid SRT File")
+        val touchListener = View.OnTouchListener { _, event ->
+            scaleGestureDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
+            true
+        }
+
+        playerRoot.setOnTouchListener(touchListener)
+
+        controlsOverlay.setOnTouchListener { _, event ->
+            if (isHitInteractiveChild(controlsOverlay, event.x, event.y)) {
+                return@setOnTouchListener false
             }
-        } catch (_: Exception) {
-            showCenterFeedback("Subtitle Load Failed")
+            scaleGestureDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
+            true
         }
     }
 
-    private fun parseSrtTimestamp(raw: String): Long? {
-        val clean = raw.replace(',', '.')
-        val parts = clean.split(':')
-        if (parts.size != 3) return null
-        return try {
-            val hours = parts[0].toLong()
-            val minutes = parts[1].toLong()
-            val secParts = parts[2].split('.')
-            val seconds = secParts[0].toLong()
-            val millis = if (secParts.size > 1) {
-                secParts[1].take(3).padEnd(3, '0').toLong()
-            } else {
-                0L
+    private fun isHitInteractiveChild(root: View, x: Float, y: Float): Boolean {
+        if (root.visibility != View.VISIBLE) return false
+        if (root is Button || root is ImageButton || root is SeekBar) {
+            val rootLoc = IntArray(2)
+            val childLoc = IntArray(2)
+            controlsOverlay.getLocationOnScreen(rootLoc)
+            root.getLocationOnScreen(childLoc)
+            val touchX = x + rootLoc[0]
+            val touchY = y + rootLoc[1]
+            return touchX >= childLoc[0] && touchX <= childLoc[0] + root.width &&
+                touchY >= childLoc[1] && touchY <= childLoc[1] + root.height
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                if (isHitInteractiveChild(root.getChildAt(i), x, y)) return true
             }
-            ((hours * 3600L) + (minutes * 60L) + seconds) * 1000L + millis
-        } catch (_: Exception) {
-            null
         }
+        return false
     }
 
-    private fun updateSubtitleOverlay() {
-        if (!subtitlesEnabled || subtitleCues.isEmpty()) {
-            tvSubtitleOverlay.visibility = View.GONE
-            return
-        }
-        val pos = player?.currentPosition ?: 0L
-        val active = subtitleCues.firstOrNull { pos in it.startMs..it.endMs }
-        if (active != null && active.text.isNotEmpty()) {
-            tvSubtitleOverlay.text = active.text
-            tvSubtitleOverlay.visibility = View.VISIBLE
-        } else {
-            tvSubtitleOverlay.visibility = View.GONE
-        }
+    private fun applySurfaceScale(scale: Float) {
+        val target: View = playerView.videoSurfaceView ?: playerView
+        target.scaleX = scale
+        target.scaleY = scale
     }
 
-    private fun getCurrentBrightness(): Float {
-        return try {
-            val current = window.attributes.screenBrightness
-            if (current < 0f) 0.5f else current.coerceIn(0.05f, 1.0f)
-        } catch (_: Exception) {
-            0.5f
-        }
+    private fun resetPinchZoom() {
+        currentScale = 1.0f
+        applySurfaceScale(1.0f)
     }
 
-    private fun setWindowBrightness(value: Float) {
-        try {
-            val params: WindowManager.LayoutParams = window.attributes
-            params.screenBrightness = value.coerceIn(0.05f, 1.0f)
-            window.attributes = params
-        } catch (_: Exception) {
-        }
+    private fun setDecoderBadge(isHw: Boolean) {
+        val activeBg = ColorStateList.valueOf(Color.parseColor("#59FFAE"))
+        val dimBg = ColorStateList.valueOf(Color.parseColor("#3359FFAE"))
+
+        btnHw.backgroundTintList = if (isHw) activeBg else dimBg
+        btnSw.backgroundTintList = if (!isHw) activeBg else dimBg
+
+        btnHw.setTextColor(if (isHw) Color.BLACK else Color.parseColor("#59FFAE"))
+        btnSw.setTextColor(if (!isHw) Color.BLACK else Color.parseColor("#59FFAE"))
     }
 
-    private fun togglePlayPause() {
-        val exo = player ?: return
-        if (exo.isPlaying) {
-            exo.pause()
-        } else {
-            exo.play()
-        }
+    private fun toggleControls() {
+        setControlsVisible(!controlsVisible)
     }
 
-    private fun seekBy(deltaMs: Long, feedback: String) {
-        val exo = player ?: return
-        val duration = exo.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val target = (exo.currentPosition + deltaMs).coerceIn(0L, duration)
-        exo.seekTo(target)
-        updateProgress()
-        updateSubtitleOverlay()
-        showCenterFeedback(feedback)
-    }
-
-    private fun setControlsVisible(visible: Boolean, animate: Boolean = true) {
-        areControlsVisible = visible
-        if (animate) {
-            animateControlsVisibility(visible)
-        } else {
-            controlsOverlay.animate().cancel()
-            controlsOverlay.alpha = 1f
-            controlsOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+    private fun setControlsVisible(visible: Boolean) {
+        controlsVisible = visible
+        controlsOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        if (visible && !isLocked) {
+            scheduleHideControls()
         }
-        enableFullScreenImmersion()
     }
 
     private fun scheduleHideControls() {
-        mainHandler.removeCallbacks(hideControlsRunnable)
-        mainHandler.postDelayed(hideControlsRunnable, 3500L)
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        if (!isLocked) {
+            hideControlsHandler.postDelayed(hideControlsRunnable, 4000L)
+        }
     }
 
-    private fun showCenterFeedback(text: String) {
-        mainHandler.removeCallbacks(hideFeedbackRunnable)
-        tvCenterFeedback.animate().cancel()
-        tvCenterFeedback.text = text
-        tvCenterFeedback.alpha = 0f
-        tvCenterFeedback.scaleX = 0.92f
-        tvCenterFeedback.scaleY = 0.92f
+    private fun showCenterFeedback(message: String) {
+        tvCenterFeedback.text = message
         tvCenterFeedback.visibility = View.VISIBLE
-        tvCenterFeedback.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(120L)
-            .setInterpolator(AccelerateDecelerateInterpolator())
-            .start()
-        mainHandler.postDelayed(hideFeedbackRunnable, 900L)
-    }
-
-    private fun showEmptyPrompt(show: Boolean) {
-        emptyVideoPrompt.visibility = if (show) View.VISIBLE else View.GONE
-        gestureOverlay.visibility = if (show) View.GONE else View.VISIBLE
-        controlsOverlay.visibility = if (show) View.GONE else View.VISIBLE
-    }
-
-    private fun updatePlayPauseIcon(isPlaying: Boolean) {
-        btnPlayPause?.setImageResource(
-            if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        )
+        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        feedbackHandler.postDelayed(hideFeedbackRunnable, 900L)
     }
 
     private fun updateProgress() {
-        val exo = player ?: return
-        val current = exo.currentPosition.coerceAtLeast(0L)
-        val total = exo.duration.takeIf { it > 0L } ?: 0L
-
+        val player = exoPlayer ?: return
         if (!isSeeking) {
-            tvCurrentTime.text = formatTime(current)
-            val progress = if (total > 0L) ((current * 1000L) / total).toInt().coerceIn(0, 1000) else 0
-            seekBar.progress = progress
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            seekBar.progress = pos.toInt()
+            tvCurrentTime.text = formatTime(pos)
         }
-        tvTotalTime.text = formatTime(total)
     }
 
     private fun formatTime(ms: Long): String {
-        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-        val hours = totalSeconds / 3600L
-        val minutes = (totalSeconds % 3600L) / 60L
-        val seconds = totalSeconds % 60L
-        return if (hours > 0L) {
-            String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        return String.format(Locale.US, "%02d:%02d", min, sec)
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, playerRoot).let { controller ->
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        enableFullScreenImmersion()
-        mainHandler.post(progressRunnable)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        mainHandler.removeCallbacks(progressRunnable)
-        mainHandler.removeCallbacks(hideControlsRunnable)
-        player?.pause()
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        mainHandler.removeCallbacksAndMessages(null)
-        player?.release()
-        player = null
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        progressHandler.removeCallbacks(progressRunnable)
+        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        exoPlayer?.release()
+        exoPlayer = null
     }
 }
