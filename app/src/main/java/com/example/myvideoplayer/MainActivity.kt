@@ -1,4 +1,4 @@
-package com.example.myvideoplayer
+package com.kaveenthsara.zenoplayer
 
 import android.Manifest
 import android.app.Activity
