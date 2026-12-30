@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/playerRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/playerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:use_controller="false" />
+
+    <TextView
+        android:id="@+id/tvCenterFeedback"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_zeno_hex_btn"
+        android:paddingHorizontal="20dp"
+        android:paddingVertical="10dp"
+        android:textColor="#59FFAE"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <RelativeLayout
+        android:id="@+id/controlsOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#66000000"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:id="@+id/topControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnBack"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Back"
+                    android:src="@android:drawable/ic_menu_revert"
+                    app:tint="#59FFAE" />
+
+                <TextView
+                    android:id="@+id/tvTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp" />
+
+                <ImageButton
+                    android:id="@+id/btnAudio"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Audio"
+                    android:src="@android:drawable/ic_lock_silent_mode_off"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnSubtitle"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Subtitles"
+                    android:src="@android:drawable/ic_menu_sort_by_size"
+                    app:tint="#59FFAE" />
+
+                <Button
+                    android:id="@+id/btnHw"
+                    android:layout_width="48dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:minWidth="0dp"
+                    android:padding="0dp"
+                    android:text="HW"
+                    android:textColor="#59FFAE"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnSw"
+                    android:layout_width="48dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:minWidth="0dp"
+                    android:padding="0dp"
+                    android:text="SW"
+                    android:textColor="#59FFAE"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnEqualizer"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Equalizer"
+                    android:src="@android:drawable/ic_menu_preferences"
+                    android:visibility="gone"
+                    app:tint="#59FFAE" />
+
+                <Button
+                    android:id="@+id/btnSpeed"
+                    android:layout_width="52dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:minWidth="0dp"
+                    android:padding="0dp"
+                    android:text="1X"
+                    android:textColor="#59FFAE"
+                    android:textSize="12sp" />
+
+                <ImageButton
+                    android:id="@+id/btnCrop"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Aspect Ratio"
+                    android:src="@android:drawable/ic_menu_crop"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnRotate"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Rotate"
+                    android:src="@android:drawable/ic_menu_rotate"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnPrev"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Previous"
+                    android:src="@android:drawable/ic_media_previous"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnSkipForward"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Skip Forward"
+                    android:src="@android:drawable/ic_media_ff"
+                    app:tint="#59FFAE" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/bottomControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvCurrentTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+
+                <SeekBar
+                    android:id="@+id/seekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:progressTint="#59FFAE"
+                    android:thumbTint="#59FFAE" />
+
+                <TextView
+                    android:id="@+id/tvTotalTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="00:00"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnLock"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Lock"
+                    android:src="@android:drawable/ic_lock_lock"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnRepeat"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Repeat"
+                    android:src="@android:drawable/ic_menu_rotate"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnPlayPause"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Play Pause"
+                    android:src="@android:drawable/ic_media_play"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnNext"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Next"
+                    android:src="@android:drawable/ic_media_next"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnZoom"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Zoom"
+                    android:src="@android:drawable/ic_menu_zoom"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnFullScale"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Full Scale"
+                    android:src="@android:drawable/ic_menu_crop"
+                    app:tint="#59FFAE" />
+
+                <ImageButton
+                    android:id="@+id/btnFullscreenResize"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:background="@drawable/bg_zeno_hex_btn"
+                    android:contentDescription="Fullscreen Resize"
+                    android:src="@android:drawable/ic_menu_view"
+                    app:tint="#59FFAE" />
+            </LinearLayout>
+        </LinearLayout>
+    </RelativeLayout>
+</FrameLayout>
