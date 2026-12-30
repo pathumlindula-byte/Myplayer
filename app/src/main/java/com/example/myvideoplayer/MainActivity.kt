@@ -40,6 +40,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.io.File
@@ -117,12 +120,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Edge-to-edge enable කරලා system bars insets වලට padding දෙනවා
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
+
+        val rootView = findViewById<View>(android.R.id.content)
+        val container = findViewById<LinearLayout>(R.id.contentContainer)
+        applySystemBarInsets(rootView, container)
 
         rvFolders = findViewById(R.id.rvFolders)
         btnScan = findViewById(R.id.btnScan)
-
-        val container = findViewById<LinearLayout>(R.id.contentContainer)
 
         btnBack = Button(this).apply {
             text = "← Folders"
@@ -179,6 +187,25 @@ class MainActivity : AppCompatActivity() {
         })
 
         ensureVideoPermissionAndLoad()
+    }
+
+    private fun applySystemBarInsets(rootView: View, container: LinearLayout) {
+        val baseLeft = container.paddingLeft
+        val baseTop = container.paddingTop
+        val baseRight = container.paddingRight
+        val baseBottom = container.paddingBottom
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            container.setPadding(
+                baseLeft + bars.left,
+                baseTop + bars.top,
+                baseRight + bars.right,
+                baseBottom + bars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(rootView)
     }
 
     override fun onResume() {
@@ -475,8 +502,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playVideo(video: VideoItem) {
+        val list = videosInFolder.ifEmpty { listOf(video) }
+        val index = list.indexOfFirst { it.uri == video.uri }.coerceAtLeast(0)
+        val uriStrings = ArrayList(list.map { it.uri.toString() })
+
         val intent = Intent(this, PlayerActivity::class.java).apply {
             data = video.uri
+            putExtra("video_title", video.title)
+            putStringArrayListExtra("playlist_uris", uriStrings)
+            putExtra("video_index", index)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         startActivity(intent)
