@@ -256,7 +256,8 @@
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_zeno_hex_btn"
                     android:contentDescription="Repeat"
-                    android:src="@android:drawable/ic_menu_rotate"
+                    android:src="@android:drawable/ic_popup_sync"
+
                     app:tint="#59FFAE" />
 
                 <ImageButton
