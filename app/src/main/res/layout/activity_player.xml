@@ -1,6 +1,7 @@
 package com.kaveenthsara.zenoplayer
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -20,13 +21,19 @@ import android.widget.ImageButton
 import android.widget.RelativeLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -66,6 +73,11 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnFullscreenResize: ImageButton
 
     private var exoPlayer: ExoPlayer? = null
+    private var useHardwareDecoder = true
+    private var externalSubtitleUri: Uri? = null
+
+    private var playlistUris: List<Uri> = emptyList()
+    private var currentIndex: Int = 0
 
     private var isLocked = false
     private var controlsVisible = true
@@ -95,17 +107,55 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var gestureDetector: GestureDetector
     private lateinit var scaleGestureDetector: ScaleGestureDetector
 
+    private val subtitlePickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            uri ?: return@registerForActivityResult
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Exception) {
+            }
+            externalSubtitleUri = uri
+            val player = exoPlayer ?: return@registerForActivityResult
+            val pos = player.currentPosition
+            val shouldPlay = player.playWhenReady
+            val currentUri = playlistUris.getOrNull(currentIndex) ?: intent?.data ?: return@registerForActivityResult
+            player.setMediaItem(buildMediaItem(currentUri, uri), pos)
+            player.prepare()
+            player.playWhenReady = shouldPlay
+            showCenterFeedback("Subtitle Loaded")
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
 
+        loadPlaylistFromIntent()
         bindViews()
         hideSystemBars()
-        setupPlayer()
+        buildPlayer(startPositionMs = 0L, playWhenReady = true)
+        setDecoderBadge(isHw = true)
         setupButtons()
         setupPlayerGestures()
         setControlsVisible(true)
+    }
+
+    private fun loadPlaylistFromIntent() {
+        val extrasList = intent?.getStringArrayListExtra("playlist_uris")
+            ?.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+            .orEmpty()
+
+        val primaryUri = intent?.data ?: intent?.getStringExtra("video_uri")?.let(Uri::parse)
+        playlistUris = when {
+            extrasList.isNotEmpty() -> extrasList
+            primaryUri != null -> listOf(primaryUri)
+            else -> emptyList()
+        }
+        val extraIdx = intent?.getIntExtra("video_index", 0) ?: 0
+        currentIndex = if (playlistUris.isEmpty()) 0 else extraIdx.coerceIn(0, playlistUris.lastIndex)
     }
 
     private fun bindViews() {
@@ -143,17 +193,56 @@ class PlayerActivity : AppCompatActivity() {
         btnFullscreenResize = findViewById(R.id.btnFullscreenResize)
     }
 
-    private fun setupPlayer() {
-        val uri: Uri? = intent?.data ?: intent?.getStringExtra("video_uri")?.let(Uri::parse)
-        tvTitle.text = intent?.getStringExtra("video_title") ?: (uri?.lastPathSegment ?: "Zeno Player")
+    private fun buildMediaItem(uri: Uri, subtitleUri: Uri?): MediaItem {
+        val builder = MediaItem.Builder().setUri(uri)
+        if (subtitleUri != null) {
+            val mimeType = when {
+                subtitleUri.toString().endsWith(".vtt", true) -> MimeTypes.TEXT_VTT
+                subtitleUri.toString().endsWith(".ass", true) ||
+                    subtitleUri.toString().endsWith(".ssa", true) -> MimeTypes.TEXT_SSA
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            val subConfig = MediaItem.SubtitleConfiguration.Builder(subtitleUri)
+                .setMimeType(mimeType)
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+            builder.setSubtitleConfigurations(listOf(subConfig))
+        }
+        return builder.build()
+    }
 
-        val player = ExoPlayer.Builder(this).build().also { exoPlayer = it }
+    private fun buildPlayer(startPositionMs: Long, playWhenReady: Boolean) {
+        progressHandler.removeCallbacks(progressRunnable)
+        exoPlayer?.release()
+
+        val extensionMode = if (useHardwareDecoder) {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+        } else {
+            DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        }
+
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(extensionMode)
+            .setEnableDecoderFallback(true)
+
+        val player = ExoPlayer.Builder(this)
+            .setRenderersFactory(renderersFactory)
+            .build()
+            .also { exoPlayer = it }
+
         playerView.player = player
+        player.repeatMode = if (btnRepeat.isSelected) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player.playbackParameters = PlaybackParameters(speeds[speedIndex])
 
-        if (uri != null) {
-            player.setMediaItem(MediaItem.fromUri(uri))
+        val activeUri = playlistUris.getOrNull(currentIndex)
+        tvTitle.text = intent?.getStringExtra("video_title")
+            ?: activeUri?.lastPathSegment
+            ?: "Zeno Player"
+
+        if (activeUri != null) {
+            player.setMediaItem(buildMediaItem(activeUri, externalSubtitleUri), startPositionMs)
             player.prepare()
-            player.playWhenReady = true
+            player.playWhenReady = playWhenReady
         }
 
         player.addListener(object : Player.Listener {
@@ -180,27 +269,107 @@ class PlayerActivity : AppCompatActivity() {
         btnBack.setOnClickListener { finish() }
 
         btnHw.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            useHardwareDecoder = true
             setDecoderBadge(isHw = true)
-            showCenterFeedback("HW Badge")
+            buildPlayer(player.currentPosition, player.playWhenReady)
+            showCenterFeedback("HW Decoder")
             scheduleHideControls()
         }
 
         btnSw.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            useHardwareDecoder = false
             setDecoderBadge(isHw = false)
-            showCenterFeedback("SW Badge")
+            buildPlayer(player.currentPosition, player.playWhenReady)
+            showCenterFeedback("SW Decoder")
             scheduleHideControls()
         }
 
         btnAudio.setOnClickListener {
             val player = exoPlayer ?: return@setOnClickListener
-            val muted = player.volume == 0f
-            player.volume = if (muted) 1f else 0f
-            showCenterFeedback(if (muted) "Audio On" else "Muted")
+            val audioGroups = player.currentTracks.groups.filter {
+                it.type == C.TRACK_TYPE_AUDIO && it.isSupported
+            }
+            val labels = mutableListOf(
+                if (player.volume == 0f) "Unmute Audio" else "Mute Audio"
+            )
+            val actions = mutableListOf<() -> Unit>({
+                val mute = player.volume > 0f
+                player.volume = if (mute) 0f else 1f
+                showCenterFeedback(if (mute) "Muted" else "Audio On")
+            })
+
+            audioGroups.forEachIndexed { gIdx, group ->
+                for (tIdx in 0 until group.length) {
+                    if (!group.isTrackSupported(tIdx)) continue
+                    val fmt = group.getTrackFormat(tIdx)
+                    val lang = fmt.language ?: "Track ${gIdx + 1}"
+                    val label = fmt.label?.let { "$it ($lang)" } ?: "Audio ($lang)"
+                    labels.add(label)
+                    actions.add {
+                        player.volume = 1f
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
+                            .build()
+                        showCenterFeedback(label)
+                    }
+                }
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("Audio")
+                .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+                .show()
             scheduleHideControls()
         }
 
         btnSubtitle.setOnClickListener {
-            showCenterFeedback("Subtitles")
+            val player = exoPlayer ?: return@setOnClickListener
+            val textGroups = player.currentTracks.groups.filter {
+                it.type == C.TRACK_TYPE_TEXT && it.isSupported
+            }
+            val labels = mutableListOf(
+                "Off (Disable Subtitles)",
+                "Load External Subtitle (.srt/.vtt)"
+            )
+            val actions = mutableListOf<() -> Unit>(
+                {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                    showCenterFeedback("Subtitles Off")
+                },
+                {
+                    subtitlePickerLauncher.launch(arrayOf("*/*"))
+                }
+            )
+
+            textGroups.forEachIndexed { gIdx, group ->
+                for (tIdx in 0 until group.length) {
+                    if (!group.isTrackSupported(tIdx)) continue
+                    val fmt = group.getTrackFormat(tIdx)
+                    val lang = fmt.language ?: "Track ${gIdx + 1}"
+                    val label = fmt.label?.let { "$it ($lang)" } ?: "Subtitle ($lang)"
+                    labels.add(label)
+                    actions.add {
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, tIdx))
+                            .build()
+                        showCenterFeedback(label)
+                    }
+                }
+            }
+
+            AlertDialog.Builder(this)
+                .setTitle("Subtitles")
+                .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+                .show()
             scheduleHideControls()
         }
 
@@ -236,8 +405,15 @@ class PlayerActivity : AppCompatActivity() {
 
         btnPrev.setOnClickListener {
             val player = exoPlayer ?: return@setOnClickListener
-            player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
-            showCenterFeedback("-10s")
+            if (playlistUris.size > 1 && player.currentPosition < 3_000L) {
+                currentIndex = if (currentIndex - 1 < 0) playlistUris.lastIndex else currentIndex - 1
+                externalSubtitleUri = null
+                buildPlayer(0L, true)
+                showCenterFeedback("Previous Video")
+            } else {
+                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                showCenterFeedback("-10s")
+            }
             scheduleHideControls()
         }
 
@@ -250,7 +426,17 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnNext.setOnClickListener {
-            showCenterFeedback("Next")
+            if (playlistUris.size > 1) {
+                currentIndex = (currentIndex + 1) % playlistUris.size
+                externalSubtitleUri = null
+                buildPlayer(0L, true)
+                showCenterFeedback("Next Video")
+            } else {
+                val player = exoPlayer ?: return@setOnClickListener
+                val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
+                showCenterFeedback("+10s")
+            }
             scheduleHideControls()
         }
 
@@ -262,9 +448,10 @@ class PlayerActivity : AppCompatActivity() {
 
         btnRepeat.setOnClickListener {
             val player = exoPlayer ?: return@setOnClickListener
-            val repeat = player.repeatMode == Player.REPEAT_MODE_ONE
-            player.repeatMode = if (repeat) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
-            showCenterFeedback(if (repeat) "Repeat Off" else "Repeat One")
+            val nextRepeat = player.repeatMode != Player.REPEAT_MODE_ONE
+            btnRepeat.isSelected = nextRepeat
+            player.repeatMode = if (nextRepeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            showCenterFeedback(if (nextRepeat) "Repeat One" else "Repeat Off")
             scheduleHideControls()
         }
 
@@ -354,14 +541,12 @@ class PlayerActivity : AppCompatActivity() {
 
                     when {
                         e.x < width * 0.4f -> {
-                            val target = (player.currentPosition - seekDeltaMs).coerceAtLeast(0L)
-                            player.seekTo(target)
+                            player.seekTo((player.currentPosition - seekDeltaMs).coerceAtLeast(0L))
                             showCenterFeedback("-10s")
                         }
                         e.x > width * 0.6f -> {
                             val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-                            val target = (player.currentPosition + seekDeltaMs).coerceAtMost(duration)
-                            player.seekTo(target)
+                            player.seekTo((player.currentPosition + seekDeltaMs).coerceAtMost(duration))
                             showCenterFeedback("+10s")
                         }
                         else -> {
