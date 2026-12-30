@@ -1,309 +1,493 @@
-<?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/playerRoot"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#000000">
+package com.kaveenthsara.zenoplayer
 
-    <!-- Video Surface / PlayerView -->
-    <androidx.media3.ui.PlayerView
-        android:id="@+id/playerView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:use_controller="false" />
+import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.RelativeLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import java.util.Locale
 
-    <!-- Center Feedback Badge (Zoom 100%, SW Badge, etc.) -->
-    <TextView
-        android:id="@+id/tvCenterFeedback"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/bg_zeno_hex_btn"
-        android:paddingHorizontal="20dp"
-        android:paddingVertical="10dp"
-        android:textColor="#59FFAE"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+class PlayerActivity : AppCompatActivity() {
 
-    <!-- Controls Overlay -->
-    <RelativeLayout
-        android:id="@+id/controlsOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#66000000"
-        android:padding="12dp">
+    private lateinit var playerRoot: FrameLayout
+    private lateinit var playerView: PlayerView
+    private lateinit var controlsOverlay: RelativeLayout
+    private lateinit var tvCenterFeedback: TextView
 
-        <!-- Top Controls -->
-        <LinearLayout
-            android:id="@+id/topControls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_alignParentTop="true"
-            android:gravity="center_vertical"
-            android:orientation="vertical">
+    private lateinit var btnBack: ImageButton
+    private lateinit var tvTitle: TextView
+    private lateinit var btnAudio: ImageButton
+    private lateinit var btnSubtitle: ImageButton
+    private lateinit var btnHw: Button
+    private lateinit var btnSw: Button
 
-            <!-- Row 1 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+    private var btnEqualizer: ImageButton? = null
+    private lateinit var btnSpeed: Button
+    private lateinit var btnCrop: ImageButton
+    private lateinit var btnRotate: ImageButton
+    private lateinit var btnPrev: ImageButton
+    private lateinit var btnSkipForward: ImageButton
 
-                <ImageButton
-                    android:id="@+id/btnBack"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Back"
-                    android:src="@android:drawable/ic_menu_revert"
-                    app:tint="#59FFAE" />
+    private lateinit var tvCurrentTime: TextView
+    private lateinit var seekBar: SeekBar
+    private lateinit var tvTotalTime: TextView
 
-                <TextView
-                    android:id="@+id/tvTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp" />
+    private lateinit var btnLock: ImageButton
+    private lateinit var btnRepeat: ImageButton
+    private lateinit var btnPlayPause: ImageButton
+    private lateinit var btnNext: ImageButton
+    private lateinit var btnZoom: ImageButton
+    private lateinit var btnFullScale: ImageButton
+    private lateinit var btnFullscreenResize: ImageButton
 
-                <ImageButton
-                    android:id="@+id/btnAudio"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Audio"
-                    android:src="@android:drawable/ic_lock_silent_mode_off"
-                    app:tint="#59FFAE" />
+    private var exoPlayer: ExoPlayer? = null
 
-                <ImageButton
-                    android:id="@+id/btnSubtitle"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Subtitles"
-                    android:src="@android:drawable/ic_menu_sort_by_size"
-                    app:tint="#59FFAE" />
+    private var isLocked = false
+    private var controlsVisible = true
+    private var isSeeking = false
+    private var speedIndex = 0
+    private val speeds = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
 
-                <Button
-                    android:id="@+id/btnHw"
-                    android:layout_width="48dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="HW"
-                    android:textColor="#59FFAE"
-                    android:textSize="12sp" />
+    private var currentScale = 1.0f
+    private val minScale = 1.0f
+    private val maxScale = 3.0f
+    private var resizeModeIndex = 0
 
-                <Button
-                    android:id="@+id/btnSw"
-                    android:layout_width="48dp"
-                    android:layout_height="42dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="SW"
-                    android:textColor="#59FFAE"
-                    android:textSize="12sp" />
-            </LinearLayout>
+    private val hideControlsHandler = Handler(Looper.getMainLooper())
+    private val hideControlsRunnable = Runnable { setControlsVisible(false) }
 
-            <!-- Row 2 (Equalizer / Wrench removed/gone) -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+    private val progressHandler = Handler(Looper.getMainLooper())
+    private val progressRunnable = object : Runnable {
+        override fun run() {
+            updateProgress()
+            progressHandler.postDelayed(this, 500L)
+        }
+    }
 
-                <ImageButton
-                    android:id="@+id/btnEqualizer"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Equalizer"
-                    android:src="@android:drawable/ic_menu_preferences"
-                    android:visibility="gone"
-                    app:tint="#59FFAE" />
+    private val feedbackHandler = Handler(Looper.getMainLooper())
+    private val hideFeedbackRunnable = Runnable { tvCenterFeedback.visibility = View.GONE }
 
-                <Button
-                    android:id="@+id/btnSpeed"
-                    android:layout_width="52dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:minWidth="0dp"
-                    android:padding="0dp"
-                    android:text="1X"
-                    android:textColor="#59FFAE"
-                    android:textSize="12sp" />
+    private lateinit var gestureDetector: GestureDetector
+    private lateinit var scaleGestureDetector: ScaleGestureDetector
 
-                <ImageButton
-                    android:id="@+id/btnCrop"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Aspect Ratio"
-                    android:src="@android:drawable/ic_menu_crop"
-                    app:tint="#59FFAE" />
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_player)
 
-                <ImageButton
-                    android:id="@+id/btnRotate"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Rotate"
-                    android:src="@android:drawable/ic_menu_rotate"
-                    app:tint="#59FFAE" />
+        bindViews()
+        hideSystemBars()
+        setupPlayer()
+        setupButtons()
+        setupPlayerGestures()
+        setControlsVisible(true)
+    }
 
-                <ImageButton
-                    android:id="@+id/btnPrev"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Previous"
-                    android:src="@android:drawable/ic_media_previous"
-                    app:tint="#59FFAE" />
+    private fun bindViews() {
+        playerRoot = findViewById(R.id.playerRoot)
+        playerView = findViewById(R.id.playerView)
+        controlsOverlay = findViewById(R.id.controlsOverlay)
+        tvCenterFeedback = findViewById(R.id.tvCenterFeedback)
 
-                <ImageButton
-                    android:id="@+id/btnSkipForward"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Skip Forward"
-                    android:src="@android:drawable/ic_media_ff"
-                    app:tint="#59FFAE" />
-            </LinearLayout>
-        </LinearLayout>
+        btnBack = findViewById(R.id.btnBack)
+        tvTitle = findViewById(R.id.tvTitle)
+        btnAudio = findViewById(R.id.btnAudio)
+        btnSubtitle = findViewById(R.id.btnSubtitle)
+        btnHw = findViewById(R.id.btnHw)
+        btnSw = findViewById(R.id.btnSw)
 
-        <!-- Bottom Controls -->
-        <LinearLayout
-            android:id="@+id/bottomControls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_alignParentBottom="true"
-            android:orientation="vertical">
+        btnEqualizer = findViewById(R.id.btnEqualizer)
+        btnEqualizer?.visibility = View.GONE
 
-            <!-- Seekbar + Time -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+        btnSpeed = findViewById(R.id.btnSpeed)
+        btnCrop = findViewById(R.id.btnCrop)
+        btnRotate = findViewById(R.id.btnRotate)
+        btnPrev = findViewById(R.id.btnPrev)
+        btnSkipForward = findViewById(R.id.btnSkipForward)
 
-                <TextView
-                    android:id="@+id/tvCurrentTime"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="00:00"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
+        tvCurrentTime = findViewById(R.id.tvCurrentTime)
+        seekBar = findViewById(R.id.seekBar)
+        tvTotalTime = findViewById(R.id.tvTotalTime)
 
-                <SeekBar
-                    android:id="@+id/seekBar"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:progressTint="#59FFAE"
-                    android:thumbTint="#59FFAE" />
+        btnLock = findViewById(R.id.btnLock)
+        btnRepeat = findViewById(R.id.btnRepeat)
+        btnPlayPause = findViewById(R.id.btnPlayPause)
+        btnNext = findViewById(R.id.btnNext)
+        btnZoom = findViewById(R.id.btnZoom)
+        btnFullScale = findViewById(R.id.btnFullScale)
+        btnFullscreenResize = findViewById(R.id.btnFullscreenResize)
+    }
 
-                <TextView
-                    android:id="@+id/tvTotalTime"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="00:00"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp" />
-            </LinearLayout>
+    private fun setupPlayer() {
+        val uri: Uri? = intent?.data ?: intent?.getStringExtra("video_uri")?.let(Uri::parse)
+        tvTitle.text = intent?.getStringExtra("video_title") ?: (uri?.lastPathSegment ?: "Zeno Player")
 
-            <!-- Bottom Buttons Row -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center"
-                android:orientation="horizontal">
+        val player = ExoPlayer.Builder(this).build().also { exoPlayer = it }
+        playerView.player = player
 
-                <ImageButton
-                    android:id="@+id/btnLock"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Lock"
-                    android:src="@android:drawable/ic_lock_lock"
-                    app:tint="#59FFAE" />
+        if (uri != null) {
+            player.setMediaItem(MediaItem.fromUri(uri))
+            player.prepare()
+            player.playWhenReady = true
+        }
 
-                <ImageButton
-                    android:id="@+id/btnRepeat"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Repeat"
-                    android:src="@android:drawable/ic_menu_rotate"
-                    app:tint="#59FFAE" />
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                btnPlayPause.setImageResource(
+                    if (isPlaying) android.R.drawable.ic_media_pause
+                    else android.R.drawable.ic_media_play
+                )
+            }
 
-                <ImageButton
-                    android:id="@+id/btnPlayPause"
-                    android:layout_width="54dp"
-                    android:layout_height="54dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Play Pause"
-                    android:src="@android:drawable/ic_media_play"
-                    app:tint="#59FFAE" />
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    val duration = player.duration.coerceAtLeast(0L)
+                    seekBar.max = duration.toInt()
+                    tvTotalTime.text = formatTime(duration)
+                }
+            }
+        })
 
-                <ImageButton
-                    android:id="@+id/btnNext"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Next"
-                    android:src="@android:drawable/ic_media_next"
-                    app:tint="#59FFAE" />
+        progressHandler.post(progressRunnable)
+    }
 
-                <ImageButton
-                    android:id="@+id/btnZoom"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Zoom"
-                    android:src="@android:drawable/ic_menu_zoom"
-                    app:tint="#59FFAE" />
+    private fun setupButtons() {
+        btnBack.setOnClickListener { finish() }
 
-                <ImageButton
-                    android:id="@+id/btnFullScale"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Full Scale"
-                    android:src="@android:drawable/ic_menu_crop"
-                    app:tint="#59FFAE" />
+        btnHw.setOnClickListener {
+            setDecoderBadge(isHw = true)
+            showCenterFeedback("HW Badge")
+            scheduleHideControls()
+        }
 
-                <ImageButton
-                    android:id="@+id/btnFullscreenResize"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="@drawable/bg_zeno_hex_btn"
-                    android:contentDescription="Fullscreen Resize"
-                    android:src="@android:drawable/ic_menu_view"
-                    app:tint="#59FFAE" />
-            </LinearLayout>
-        </LinearLayout>
-    </RelativeLayout>
-</FrameLayout>
+        btnSw.setOnClickListener {
+            setDecoderBadge(isHw = false)
+            showCenterFeedback("SW Badge")
+            scheduleHideControls()
+        }
+
+        btnAudio.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val muted = player.volume == 0f
+            player.volume = if (muted) 1f else 0f
+            showCenterFeedback(if (muted) "Audio On" else "Muted")
+            scheduleHideControls()
+        }
+
+        btnSubtitle.setOnClickListener {
+            showCenterFeedback("Subtitles")
+            scheduleHideControls()
+        }
+
+        btnSpeed.setOnClickListener {
+            speedIndex = (speedIndex + 1) % speeds.size
+            val speed = speeds[speedIndex]
+            exoPlayer?.playbackParameters = PlaybackParameters(speed)
+            btnSpeed.text = "${speed.toString().removeSuffix(".0")}X"
+            showCenterFeedback("${speed}X")
+            scheduleHideControls()
+        }
+
+        btnCrop.setOnClickListener {
+            resetPinchZoom()
+            resizeModeIndex = (resizeModeIndex + 1) % 3
+            playerView.resizeMode = when (resizeModeIndex) {
+                0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }
+            showCenterFeedback("Aspect Updated")
+            scheduleHideControls()
+        }
+
+        btnRotate.setOnClickListener {
+            requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+            scheduleHideControls()
+        }
+
+        btnPrev.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+            showCenterFeedback("-10s")
+            scheduleHideControls()
+        }
+
+        btnSkipForward.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+            player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
+            showCenterFeedback("+10s")
+            scheduleHideControls()
+        }
+
+        btnNext.setOnClickListener {
+            showCenterFeedback("Next")
+            scheduleHideControls()
+        }
+
+        btnPlayPause.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            if (player.isPlaying) player.pause() else player.play()
+            scheduleHideControls()
+        }
+
+        btnRepeat.setOnClickListener {
+            val player = exoPlayer ?: return@setOnClickListener
+            val repeat = player.repeatMode == Player.REPEAT_MODE_ONE
+            player.repeatMode = if (repeat) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+            showCenterFeedback(if (repeat) "Repeat Off" else "Repeat One")
+            scheduleHideControls()
+        }
+
+        btnLock.setOnClickListener {
+            isLocked = !isLocked
+            if (isLocked) {
+                setControlsVisible(false)
+                showCenterFeedback("Locked")
+            } else {
+                setControlsVisible(true)
+                showCenterFeedback("Unlocked")
+            }
+        }
+
+        btnZoom.setOnClickListener {
+            currentScale = if (currentScale < 1.5f) 1.5f else 1.0f
+            applySurfaceScale(currentScale)
+            showCenterFeedback("Zoom ${(currentScale * 100).toInt()}%")
+            scheduleHideControls()
+        }
+
+        btnFullScale.setOnClickListener {
+            resetPinchZoom()
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            showCenterFeedback("Full Scale")
+            scheduleHideControls()
+        }
+
+        btnFullscreenResize.setOnClickListener {
+            resetPinchZoom()
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            hideSystemBars()
+            showCenterFeedback("Fit Screen")
+            scheduleHideControls()
+        }
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) tvCurrentTime.text = formatTime(progress.toLong())
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {
+                isSeeking = true
+                hideControlsHandler.removeCallbacks(hideControlsRunnable)
+            }
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                isSeeking = false
+                exoPlayer?.seekTo((seekBar?.progress ?: 0).toLong())
+                scheduleHideControls()
+            }
+        })
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupPlayerGestures() {
+        scaleGestureDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    if (isLocked) return false
+                    currentScale = (currentScale * detector.scaleFactor).coerceIn(minScale, maxScale)
+                    applySurfaceScale(currentScale)
+                    showCenterFeedback("Zoom ${(currentScale * 100).toInt()}%")
+                    return true
+                }
+            }
+        )
+
+        gestureDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (isLocked) {
+                        showCenterFeedback("Locked")
+                        return true
+                    }
+                    toggleControls()
+                    return true
+                }
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (isLocked) return true
+                    val player = exoPlayer ?: return true
+                    val width = playerRoot.width.takeIf { it > 0 } ?: 1
+                    val seekDeltaMs = 10_000L
+
+                    when {
+                        e.x < width * 0.4f -> {
+                            val target = (player.currentPosition - seekDeltaMs).coerceAtLeast(0L)
+                            player.seekTo(target)
+                            showCenterFeedback("-10s")
+                        }
+                        e.x > width * 0.6f -> {
+                            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+                            val target = (player.currentPosition + seekDeltaMs).coerceAtMost(duration)
+                            player.seekTo(target)
+                            showCenterFeedback("+10s")
+                        }
+                        else -> {
+                            if (player.isPlaying) player.pause() else player.play()
+                        }
+                    }
+                    scheduleHideControls()
+                    return true
+                }
+            }
+        )
+
+        val touchListener = View.OnTouchListener { _, event ->
+            scaleGestureDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
+            true
+        }
+
+        playerRoot.setOnTouchListener(touchListener)
+
+        controlsOverlay.setOnTouchListener { _, event ->
+            if (isHitInteractiveChild(controlsOverlay, event.x, event.y)) {
+                return@setOnTouchListener false
+            }
+            scaleGestureDetector.onTouchEvent(event)
+            gestureDetector.onTouchEvent(event)
+            true
+        }
+    }
+
+    private fun isHitInteractiveChild(root: View, x: Float, y: Float): Boolean {
+        if (root.visibility != View.VISIBLE) return false
+        if (root is Button || root is ImageButton || root is SeekBar) {
+            val rootLoc = IntArray(2)
+            val childLoc = IntArray(2)
+            controlsOverlay.getLocationOnScreen(rootLoc)
+            root.getLocationOnScreen(childLoc)
+            val touchX = x + rootLoc[0]
+            val touchY = y + rootLoc[1]
+            return touchX >= childLoc[0] && touchX <= childLoc[0] + root.width &&
+                touchY >= childLoc[1] && touchY <= childLoc[1] + root.height
+        }
+        if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                if (isHitInteractiveChild(root.getChildAt(i), x, y)) return true
+            }
+        }
+        return false
+    }
+
+    private fun applySurfaceScale(scale: Float) {
+        val target: View = playerView.videoSurfaceView ?: playerView
+        target.scaleX = scale
+        target.scaleY = scale
+    }
+
+    private fun resetPinchZoom() {
+        currentScale = 1.0f
+        applySurfaceScale(1.0f)
+    }
+
+    private fun setDecoderBadge(isHw: Boolean) {
+        val activeColor = ColorStateList.valueOf(Color.parseColor("#59FFAE"))
+        val dimColor = ColorStateList.valueOf(Color.parseColor("#6659FFAE"))
+        btnHw.backgroundTintList = if (isHw) activeColor else dimColor
+        btnSw.backgroundTintList = if (!isHw) activeColor else dimColor
+    }
+
+    private fun toggleControls() {
+        setControlsVisible(!controlsVisible)
+    }
+
+    private fun setControlsVisible(visible: Boolean) {
+        controlsVisible = visible
+        controlsOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        if (visible && !isLocked) {
+            scheduleHideControls()
+        }
+    }
+
+    private fun scheduleHideControls() {
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        if (!isLocked) {
+            hideControlsHandler.postDelayed(hideControlsRunnable, 4000L)
+        }
+    }
+
+    private fun showCenterFeedback(message: String) {
+        tvCenterFeedback.text = message
+        tvCenterFeedback.visibility = View.VISIBLE
+        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        feedbackHandler.postDelayed(hideFeedbackRunnable, 900L)
+    }
+
+    private fun updateProgress() {
+        val player = exoPlayer ?: return
+        if (!isSeeking) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            seekBar.progress = pos.toInt()
+            tvCurrentTime.text = formatTime(pos)
+        }
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        return String.format(Locale.US, "%02d:%02d", min, sec)
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, playerRoot).let { controller ->
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        progressHandler.removeCallbacks(progressRunnable)
+        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        exoPlayer?.release()
+        exoPlayer = null
+    }
+}
