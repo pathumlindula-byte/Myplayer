@@ -16,9 +16,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/gradle-build-action@v3
+
       - name: Decode Keystore
         run: |
-          mkdir -p android/app
           echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 -d > zeno-release.jks
 
       - name: Build Release APK
@@ -27,9 +29,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease
+        run: gradle assembleRelease
 
       - name: Upload Signed APK
         uses: actions/upload-artifact@v4
