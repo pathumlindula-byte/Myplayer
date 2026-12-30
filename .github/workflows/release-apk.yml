@@ -20,8 +20,14 @@ jobs:
         uses: gradle/gradle-build-action@v3
 
       - name: Decode Keystore
+        env:
+          KEYSTORE_FILE: ${{ github.workspace }}/zeno-release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 -d > zeno-release.jks
+          echo "${{ secrets.SIGNING_KEY_BASE64 }}" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
+          ls -lh "$KEYSTORE_FILE"
+          keytool -list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS"
 
       - name: Build Release APK
         env:
@@ -29,7 +35,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease
+        run: gradle assembleRelease --stacktrace
 
       - name: Upload Signed APK
         uses: actions/upload-artifact@v4
