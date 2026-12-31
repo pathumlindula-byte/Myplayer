@@ -57,6 +57,14 @@ class MainActivity : AppCompatActivity() {
         val durationMs: Long
     )
 
+    private companion object {
+        const val DOOM_GLOW = "#52C47E"
+        const val DOOM_EMERALD_MID = "#1B5E3A"
+        const val DOOM_STEEL = "#B8C7BE"
+        const val DOOM_SUBTEXT = "#B6C8BE"
+        const val DOOM_WARN_TEXT = "#EAA8A8"
+    }
+
     private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val thumbExecutor = Executors.newFixedThreadPool(3)
@@ -78,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private var isUnlockedThisSession = false
     private var isPromptShowing = false
     private var isLanguageDialogShowing = false
+    private var isPinDialogShowing = false
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -157,8 +166,16 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setBackgroundTintList(v, null)
     }
 
+    private fun styleDialogWindow(dialog: AlertDialog, dim: Float = 0.08f) {
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setDimAmount(dim)
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        }
+    }
+
     private fun buildFallbackRootLayout(): FrameLayout = FrameLayout(this).apply {
-        setBackgroundColor(Color.parseColor("#07110C"))
+        setBackgroundColor(Color.parseColor("#060C09"))
         val header = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -180,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         titleCol.addView(TextView(this@MainActivity).apply {
             text = "by Kaveen Thathsara"
             textSize = 12f
-            setTextColor(Color.parseColor("#9BC4AD"))
+            setTextColor(Color.parseColor(DOOM_SUBTEXT))
         })
         val scanBtn = Button(this@MainActivity).apply {
             id = View.generateViewId()
@@ -244,6 +261,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Folder-only pin storage
     private fun pinnedSet(): MutableSet<String> =
         extrasPrefs.getStringSet("pinned_folders", emptySet())?.toMutableSet() ?: mutableSetOf()
 
@@ -251,56 +269,44 @@ class MainActivity : AppCompatActivity() {
         extrasPrefs.edit().putStringSet("pinned_folders", set.toSet()).apply()
     }
 
-    // 2.5D Transparent Glass Button (subtle bevel + crisp edge + clear background)
+    // 289953.jpg style: clear transparent glass + soft emerald rim glow
     private fun makeGlass25DDrawable(active: Boolean): LayerDrawable {
         val radius = dp(16f).toFloat()
-        val outerRim = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            if (active) intArrayOf(
-                Color.parseColor("#88C8F7D6"),
-                Color.parseColor("#2E64B587")
-            ) else intArrayOf(
-                Color.parseColor("#59A4D8B8"),
-                Color.parseColor("#1F385444")
-            )
-        ).apply {
+        val glowOuter = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radius
+            setStroke(
+                dp(2f),
+                if (active) Color.parseColor("#4D52C47E") else Color.parseColor("#268FA89B")
+            )
+            setColor(Color.TRANSPARENT)
         }
-
-        val innerGlass = GradientDrawable(
+        val glassBody = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (active) intArrayOf(
-                Color.parseColor("#3B2E7A50"),
-                Color.parseColor("#1F122E1E")
+                Color.parseColor("#331F5C3A"),
+                Color.parseColor("#1C0C2417")
             ) else intArrayOf(
-                Color.parseColor("#241B3025"),
-                Color.parseColor("#140B140F")
+                Color.parseColor("#2215241C"),
+                Color.parseColor("#14090E0B")
             )
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(14.5f).toFloat()
-            setStroke(dp(0.8f), if (active) Color.parseColor("#66B6F7CC") else Color.parseColor("#388CF0A8"))
-        }
-
-        val topSheen = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(
-                Color.parseColor(if (active) "#36FFFFFF" else "#24FFFFFF"),
-                Color.parseColor("#00FFFFFF")
+            setStroke(
+                dp(1f),
+                if (active) Color.parseColor("#997EE3A6") else Color.parseColor("#599EB5A8")
             )
+        }
+        val sheen = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#24E8FFF1"), Color.parseColor("#00FFFFFF"))
         ).apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadii = floatArrayOf(
-                radius, radius,
-                radius, radius,
-                0f, 0f, 0f, 0f
-            )
+            cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
         }
-
-        return LayerDrawable(arrayOf(outerRim, innerGlass, topSheen)).apply {
-            setLayerInset(0, 0, dp(1f), 0, 0)
-            setLayerInset(1, dp(1.5f), dp(1.5f), dp(1.5f), dp(1.5f))
+        return LayerDrawable(arrayOf(glowOuter, glassBody, sheen)).apply {
+            setLayerInset(1, dp(1f), dp(1f), dp(1f), dp(1f))
             setLayerInset(2, dp(2f), dp(1.5f), dp(2f), dp(18f))
         }
     }
@@ -308,31 +314,46 @@ class MainActivity : AppCompatActivity() {
     private fun makeSquircleDrawable(active: Boolean): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
         if (active) intArrayOf(
-            Color.parseColor("#382C7D50"),
-            Color.parseColor("#1F112B1C")
+            Color.parseColor("#2E1F5C3A"),
+            Color.parseColor("#1A0B1F14")
         ) else intArrayOf(
-            Color.parseColor("#1C15241C"),
-            Color.parseColor("#1209100C")
+            Color.parseColor("#18111613"),
+            Color.parseColor("#10070A08")
         )
     ).apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(16f).toFloat()
-        setStroke(dp(1.1f), if (active) Color.parseColor("#99A8F0BE") else Color.parseColor("#4776E8A5"))
+        setStroke(
+            dp(1f),
+            if (active) Color.parseColor("#8869D697") else Color.parseColor("#477B9185")
+        )
     }
 
     private fun makePlayButtonDrawable(): LayerDrawable = makeGlass25DDrawable(true)
 
-    private fun makeSettingsCardDrawable(): GradientDrawable = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(
-            Color.parseColor("#D60D2117"),
-            Color.parseColor("#E608140D"),
-            Color.parseColor("#F0050B08")
-        )
-    ).apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(22f).toFloat()
-        setStroke(dp(1.4f), Color.parseColor("#788CF0A8"))
+    private fun makeSettingsCardDrawable(): LayerDrawable {
+        val radius = dp(24f).toFloat()
+        val softHalo = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setStroke(dp(3.5f), Color.parseColor("#3852C47E"))
+            setColor(Color.TRANSPARENT)
+        }
+        val body = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.parseColor("#540B1F14"),
+                Color.parseColor("#4708140E"),
+                Color.parseColor("#52060D09")
+            )
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(22f).toFloat()
+            setStroke(dp(1.2f), Color.parseColor("#9C7CE3A5"))
+        }
+        return LayerDrawable(arrayOf(softHalo, body)).apply {
+            setLayerInset(1, dp(2f), dp(2f), dp(2f), dp(2f))
+        }
     }
 
     private fun showFirstLaunchLanguageDialog() {
@@ -434,7 +455,7 @@ class MainActivity : AppCompatActivity() {
             .setView(card)
             .setCancelable(false)
             .create().apply {
-                window?.setBackgroundDrawableResource(android.R.color.transparent)
+                styleDialogWindow(this, 0.08f)
                 setOnDismissListener { isLanguageDialogShowing = false }
                 runCatching { show() }
             }
@@ -490,14 +511,14 @@ class MainActivity : AppCompatActivity() {
 
         val settingsBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_preferences)
-            setColorFilter(Color.parseColor("#8CF0A8"))
+            setColorFilter(Color.parseColor(DOOM_STEEL))
             contentDescription = "Settings"
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
             setOnClickListener { showZenoSettingsDialog() }
         }
         val batteryBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_lock_idle_charging)
-            setColorFilter(Color.parseColor("#8CF0A8"))
+            setColorFilter(Color.parseColor(DOOM_STEEL))
             contentDescription = "Battery Saver"
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
             setOnClickListener { toggleBatterySaver() }
@@ -642,7 +663,7 @@ class MainActivity : AppCompatActivity() {
         bar.visibility = View.VISIBLE
         bar.bringToFront()
         bar.findViewWithTag<TextView>("pin_count")?.text =
-            tr("${selectedFolders.size} selected", "${selectedFolders.size} තෝරා ඇත")
+            tr("${selectedFolders.size} folders selected", "${selectedFolders.size} ෆෝල්ඩර තෝරා ඇත")
         val btnPin = bar.getChildAt(1) as? Button
         val allPinned = pinnedSet().containsAll(selectedFolders)
         btnPin?.text = if (allPinned) tr("Unpin", "අන්පින්") else tr("Pin", "පින්")
@@ -686,7 +707,7 @@ class MainActivity : AppCompatActivity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = makeSettingsCardDrawable()
-            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -695,7 +716,7 @@ class MainActivity : AppCompatActivity() {
         }
         val gear = ImageView(this).apply {
             setImageResource(android.R.drawable.ic_menu_preferences)
-            setColorFilter(Color.parseColor("#8CF0A8"))
+            setColorFilter(Color.parseColor(DOOM_STEEL))
             layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(10f) }
         }
         val headerTitle = TextView(this).apply {
@@ -707,7 +728,7 @@ class MainActivity : AppCompatActivity() {
         val closeBtn = TextView(this).apply {
             text = "✕"
             textSize = 18f
-            setTextColor(Color.parseColor("#DCEAE2"))
+            setTextColor(Color.parseColor(DOOM_STEEL))
             setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
         }
         header.addView(gear)
@@ -721,7 +742,7 @@ class MainActivity : AppCompatActivity() {
         val rowsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun addDivider() {
             rowsContainer.addView(View(this).apply {
-                setBackgroundColor(Color.parseColor("#2A76E8A5"))
+                setBackgroundColor(Color.parseColor("#3369D697"))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
             })
         }
@@ -741,7 +762,7 @@ class MainActivity : AppCompatActivity() {
             }
             val icon = ImageView(this).apply {
                 setImageResource(iconRes)
-                setColorFilter(if (isDisabledInfo) Color.parseColor("#E07A7A") else Color.parseColor("#8CF0A8"))
+                setColorFilter(if (isDisabledInfo) Color.parseColor(DOOM_WARN_TEXT) else Color.parseColor(DOOM_STEEL))
                 layoutParams = LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginEnd = dp(14f) }
             }
             val col = LinearLayout(this).apply {
@@ -751,12 +772,12 @@ class MainActivity : AppCompatActivity() {
             col.addView(TextView(this).apply {
                 text = title
                 textSize = 15f
-                setTextColor(if (isDisabledInfo) Color.parseColor("#F2B8B8") else Color.WHITE)
+                setTextColor(if (isDisabledInfo) Color.parseColor(DOOM_WARN_TEXT) else Color.WHITE)
             })
             col.addView(TextView(this).apply {
                 text = subtitle
                 textSize = 12f
-                setTextColor(Color.parseColor("#A5C2B2"))
+                setTextColor(Color.parseColor(DOOM_SUBTEXT))
             })
             row.addView(icon)
             row.addView(col)
@@ -765,7 +786,7 @@ class MainActivity : AppCompatActivity() {
                     isChecked = switchChecked
                     thumbTintList = ColorStateList.valueOf(Color.WHITE)
                     trackTintList = ColorStateList.valueOf(
-                        if (switchChecked) Color.parseColor("#35C773") else Color.parseColor("#384B41")
+                        if (switchChecked) Color.parseColor(DOOM_EMERALD_MID) else Color.parseColor("#384A41")
                     )
                     setOnClickListener { runCatching { dialogRef?.dismiss() }; onClick() }
                 })
@@ -773,7 +794,7 @@ class MainActivity : AppCompatActivity() {
                 row.addView(TextView(this).apply {
                     text = "›"
                     textSize = 22f
-                    setTextColor(Color.parseColor("#B6CFC1"))
+                    setTextColor(Color.parseColor(DOOM_STEEL))
                 })
             }
             row.setOnClickListener { runCatching { dialogRef?.dismiss() }; onClick() }
@@ -820,7 +841,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(bottomClose)
 
         dialogRef = AlertDialog.Builder(this).setView(card).create().apply {
-            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            styleDialogWindow(this, 0.08f)
             setCanceledOnTouchOutside(true)
             runCatching { show() }
         }
@@ -834,14 +855,14 @@ class MainActivity : AppCompatActivity() {
             "VLC Sound Boost (>100%)" to "System Light mode එකේ boost limit 100% වේ",
             "SRT Subtitle Sync" to "Subtitle timing offset/delay adjustment වැඩ නෑ",
             "Sinhala / Multi-Language UI" to "සමහර buttons/labels තවම English වලින් පේනවා",
-            "Folder Video Multi-Select" to "Folder ඇතුළේ videos select කරන action bar එක සම්පූර්ණ නෑ",
+            "Folder-Only Pinning" to "Videos pin කරන්න බෑ; folders විතරයි pin කරන්න පුළුවන්",
             "Export History Viewer" to "Exports folder එකේ files නැත්නම් empty වේ"
         )
 
         val rootCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = makeSettingsCardDrawable()
-            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
         }
 
         rootCard.addView(TextView(this).apply {
@@ -875,12 +896,12 @@ class MainActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = "${index + 1}. $feature"
                 textSize = 14.5f
-                setTextColor(Color.parseColor("#F2B8B8"))
+                setTextColor(Color.parseColor(DOOM_WARN_TEXT))
             })
             row.addView(TextView(this).apply {
                 text = reason
                 textSize = 12f
-                setTextColor(Color.parseColor("#B8D4C4"))
+                setTextColor(Color.parseColor(DOOM_SUBTEXT))
                 setPadding(0, dp(2f), 0, 0)
             })
             verticalList.addView(row)
@@ -905,7 +926,7 @@ class MainActivity : AppCompatActivity() {
         dialog = AlertDialog.Builder(this)
             .setView(rootCard)
             .create().apply {
-                window?.setBackgroundDrawableResource(android.R.color.transparent)
+                styleDialogWindow(this, 0.08f)
                 runCatching { show() }
             }
     }
@@ -1004,22 +1025,69 @@ class MainActivity : AppCompatActivity() {
         card.addView(btnRow)
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
-            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            styleDialogWindow(this, 0.08f)
             runCatching { show() }
         }
     }
 
     private fun showSetPinDialog() {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeSettingsCardDrawable()
+            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
+        }
+        card.addView(TextView(this).apply {
+            text = "Set / Change App Lock PIN"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(10f))
+        })
         val input = EditText(this).apply {
             hint = "Enter 4+ digit PIN (blank to clear)"
+            setHintTextColor(Color.parseColor(DOOM_SUBTEXT))
+            setTextColor(Color.WHITE)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            background = makeSquircleDrawable(active = false)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
         }
-        AlertDialog.Builder(this).setTitle("App Lock PIN").setView(input).setPositiveButton("Save") { _, _ ->
-            val pin = input.text.toString().trim()
-            extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
-            isUnlockedThisSession = pin.isEmpty()
-            applyHeaderButtonStyles()
-        }.setNegativeButton("Cancel", null).show()
+        card.addView(input)
+
+        var dialog: AlertDialog? = null
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12f) }
+        }
+        row.addView(Button(this).apply {
+            text = "CANCEL"
+            setTextColor(Color.WHITE)
+            clearTint(this)
+            background = makeGlass25DDrawable(false)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
+            setOnClickListener { runCatching { dialog?.dismiss() } }
+        })
+        row.addView(Button(this).apply {
+            text = "SAVE"
+            setTextColor(Color.WHITE)
+            clearTint(this)
+            background = makeGlass25DDrawable(true)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f)
+            setOnClickListener {
+                val pin = input.text.toString().trim()
+                extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
+                isUnlockedThisSession = pin.isEmpty()
+                applyHeaderButtonStyles()
+                runCatching { dialog?.dismiss() }
+            }
+        })
+        card.addView(row)
+
+        dialog = AlertDialog.Builder(this).setView(card).create().apply {
+            styleDialogWindow(this, 0.08f)
+            runCatching { show() }
+        }
     }
 
     private fun toggleAppLockWithAuth() {
@@ -1039,12 +1107,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun enforceAppLockIfNeeded() {
-        if (extrasPrefs.getBoolean("app_lock_enabled", false) && !isUnlockedThisSession && !isPromptShowing) {
+        if (extrasPrefs.getBoolean("app_lock_enabled", false) && !isUnlockedThisSession && !isPromptShowing && !isPinDialogShowing) {
             verifyPinOrBiometric { isUnlockedThisSession = true }
         }
     }
 
-    // Strict App PIN only (no phone lock / DEVICE_CREDENTIAL bypass)
     private fun verifyPinOrBiometric(onSuccess: () -> Unit) {
         val savedPin = extrasPrefs.getString("app_lock_pin", "") ?: ""
         val strictPinOnly = extrasPrefs.getBoolean("strict_app_pin_only", true)
@@ -1081,29 +1148,114 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showPinUnlockDialog(onSuccess: () -> Unit) {
+        if (isPinDialogShowing || isFinishing || isDestroyed) return
         val saved = extrasPrefs.getString("app_lock_pin", "") ?: ""
         if (saved.isEmpty()) { showSetPinDialog(); return }
+        isPinDialogShowing = true
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeSettingsCardDrawable()
+            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
+        }
+        card.addView(TextView(this).apply {
+            text = "Unlock Zeno Player"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(10f))
+        })
         val input = EditText(this).apply {
             hint = "Enter Zeno Player PIN"
+            setHintTextColor(Color.parseColor(DOOM_SUBTEXT))
+            setTextColor(Color.WHITE)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            background = makeSquircleDrawable(active = false)
+            setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
         }
-        AlertDialog.Builder(this).setTitle("Unlock Zeno Player").setView(input).setCancelable(false)
-            .setPositiveButton("Unlock") { _, _ ->
-                if (input.text.toString().trim() == saved) onSuccess()
-                else {
-                    Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show()
-                    showPinUnlockDialog(onSuccess)
+        card.addView(input)
+
+        var dialog: AlertDialog? = null
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12f) }
+        }
+        row.addView(Button(this).apply {
+            text = "EXIT"
+            setTextColor(Color.WHITE)
+            clearTint(this)
+            background = makeGlass25DDrawable(false)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
+            setOnClickListener {
+                isPinDialogShowing = false
+                runCatching { dialog?.dismiss() }
+                finishAffinity()
+            }
+        })
+        row.addView(Button(this).apply {
+            text = "UNLOCK"
+            setTextColor(Color.WHITE)
+            clearTint(this)
+            background = makeGlass25DDrawable(true)
+            layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f)
+            setOnClickListener {
+                if (input.text.toString().trim() == saved) {
+                    isPinDialogShowing = false
+                    runCatching { dialog?.dismiss() }
+                    onSuccess()
+                } else {
+                    Toast.makeText(this@MainActivity, "Wrong PIN", Toast.LENGTH_SHORT).show()
+                    input.text?.clear()
                 }
             }
-            .setNegativeButton("Exit") { _, _ -> finishAffinity() }.show()
+        })
+        card.addView(row)
+
+        dialog = AlertDialog.Builder(this).setView(card).setCancelable(false).create().apply {
+            styleDialogWindow(this, 0.08f)
+            setOnDismissListener { isPinDialogShowing = false }
+            runCatching { show() }
+        }
     }
 
     private fun showLatestExportDialog() {
         val latest = File(getExternalFilesDir(null) ?: filesDir, "exports").listFiles()?.maxByOrNull { it.lastModified() }
         if (latest == null) { Toast.makeText(this, "No exports yet", Toast.LENGTH_SHORT).show(); return }
-        AlertDialog.Builder(this).setTitle(latest.name)
-            .setMessage(runCatching { latest.readText() }.getOrDefault(""))
-            .setPositiveButton("OK", null).show()
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeSettingsCardDrawable()
+            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
+        }
+        card.addView(TextView(this).apply {
+            text = latest.name
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(10f))
+        })
+        card.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260f))
+            addView(TextView(this@MainActivity).apply {
+                text = runCatching { latest.readText() }.getOrDefault("")
+                textSize = 13f
+                setTextColor(Color.parseColor(DOOM_SUBTEXT))
+            })
+        })
+        var dialog: AlertDialog? = null
+        card.addView(Button(this).apply {
+            text = "OK"
+            setTextColor(Color.WHITE)
+            clearTint(this)
+            background = makeGlass25DDrawable(true)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f)).apply { topMargin = dp(10f) }
+            setOnClickListener { runCatching { dialog?.dismiss() } }
+        })
+        dialog = AlertDialog.Builder(this).setView(card).create().apply {
+            styleDialogWindow(this, 0.08f)
+            runCatching { show() }
+        }
     }
 
     private fun ensureMediaPermissionAndScan() {
@@ -1204,7 +1356,7 @@ class MainActivity : AppCompatActivity() {
             emptyCard.addView(TextView(this).apply {
                 text = "Tap to allow permission / rescan"
                 textSize = 12f
-                setTextColor(Color.parseColor("#A5C2B2"))
+                setTextColor(Color.parseColor(DOOM_SUBTEXT))
                 setPadding(0, dp(4f), 0, 0)
             })
             container.addView(emptyCard)
@@ -1247,7 +1399,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 text = "${videos.size} ${if (videos.size == 1) tr("video", "වීඩියෝව") else tr("videos", "වීඩියෝ")}"
                 textSize = 13f
-                setTextColor(Color.parseColor("#B8D4C4"))
+                setTextColor(Color.parseColor(DOOM_SUBTEXT))
             })
             container.addView(row)
         }
@@ -1327,7 +1479,7 @@ class MainActivity : AppCompatActivity() {
         val screen = LinearLayout(this).apply {
             tag = "zeno_fullscreen_folder"
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#B306100B"))
+            setBackgroundColor(Color.parseColor("#8C060B08"))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -1354,60 +1506,6 @@ class MainActivity : AppCompatActivity() {
         }
         screen.addView(folderPill)
 
-        val selectedIndices = LinkedHashSet<Int>()
-        var videoSelectMode = false
-
-        val selectionBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            background = makeSettingsCardDrawable()
-            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10f) }
-        }
-        val tvSelCount = TextView(this).apply {
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val btnPlaySelected = Button(this).apply {
-            text = tr("PLAY SELECTED", "තේරූ ඒවා")
-            textSize = 11f
-            setTextColor(Color.WHITE)
-            clearTint(this)
-            background = makeGlass25DDrawable(true)
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-            setOnClickListener {
-                val chosen = selectedIndices.sorted().map { videos[it] }
-                if (chosen.isNotEmpty()) {
-                    openVideosInPlayer(folder, chosen, 0)
-                }
-            }
-        }
-        val btnClearSel = Button(this).apply {
-            text = "✕"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            clearTint(this)
-            background = makeGlass25DDrawable(false)
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(dp(10f), dp(6f), dp(10f), dp(6f))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(6f) }
-        }
-        selectionBar.addView(tvSelCount)
-        selectionBar.addView(btnPlaySelected)
-        selectionBar.addView(btnClearSel)
-        screen.addView(selectionBar)
-
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1417,29 +1515,6 @@ class MainActivity : AppCompatActivity() {
         }
         val listBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-        }
-
-        val cardRefs = ArrayList<Pair<LinearLayout, TextView>>()
-
-        fun refreshSelectionUI() {
-            if (!videoSelectMode || selectedIndices.isEmpty()) {
-                selectionBar.visibility = View.GONE
-            } else {
-                selectionBar.visibility = View.VISIBLE
-                tvSelCount.text = tr("${selectedIndices.size} selected", "${selectedIndices.size} තෝරා ඇත")
-            }
-            cardRefs.forEachIndexed { i, (card, titleTv) ->
-                val isSel = videoSelectMode && i in selectedIndices
-                card.background = makeSquircleDrawable(active = isSel)
-                val prefix = if (videoSelectMode) (if (isSel) "☑ " else "☐ ") else ""
-                titleTv.text = "$prefix${videos[i].fileName}"
-            }
-        }
-
-        btnClearSel.setOnClickListener {
-            videoSelectMode = false
-            selectedIndices.clear()
-            refreshSelectionUI()
         }
 
         videos.forEachIndexed { idx, video ->
@@ -1457,9 +1532,9 @@ class MainActivity : AppCompatActivity() {
             val thumbFrame = FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(106f), dp(66f))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#13261C"))
+                    setColor(Color.parseColor(DOOM_EMERALD_MID))
                     cornerRadius = dp(10f).toFloat()
-                    setStroke(dp(1f), Color.parseColor("#4476E8A5"))
+                    setStroke(dp(1f), Color.parseColor("#5569D697"))
                 }
                 clipToOutline = true
             }
@@ -1469,7 +1544,7 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(Color.parseColor("#102218"))
+                setBackgroundColor(Color.parseColor("#0B1610"))
             }
             val durationBadge = TextView(this).apply {
                 text = formatDuration(video.durationMs)
@@ -1521,27 +1596,13 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { openVideosInPlayer(folder, videos, idx) }
             }
 
-            card.setOnLongClickListener {
-                videoSelectMode = true
-                selectedIndices.add(idx)
-                refreshSelectionUI()
-                true
-            }
-            card.setOnClickListener {
-                if (videoSelectMode) {
-                    if (!selectedIndices.add(idx)) selectedIndices.remove(idx)
-                    if (selectedIndices.isEmpty()) videoSelectMode = false
-                    refreshSelectionUI()
-                } else {
-                    openVideosInPlayer(folder, videos, idx)
-                }
-            }
+            // Video pinning/selection disabled; tapping opens video directly
+            card.setOnClickListener { openVideosInPlayer(folder, videos, idx) }
 
             card.addView(thumbFrame)
             card.addView(titleTv)
             card.addView(playBtn)
             listBox.addView(card)
-            cardRefs.add(card to titleTv)
 
             loadVideoThumbnailAsync(video, thumbView, durationBadge)
         }
