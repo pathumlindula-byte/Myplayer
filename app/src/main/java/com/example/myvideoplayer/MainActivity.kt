@@ -37,6 +37,8 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
@@ -73,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        applySafeHeaderInsets()
         bindHeaderButtons()
         setupPinActionBar()
         attachCodeOnlyDoomSticker()
@@ -88,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         applyHeaderButtonStyles()
+        window?.decorView?.findViewWithTag<View>("doom_sticker_overlay")?.bringToFront()
         if (extrasPrefs.getBoolean("language_selected", false)) {
             enforceAppLockIfNeeded()
         }
@@ -97,6 +101,26 @@ class MainActivity : AppCompatActivity() {
         doomAnimator?.cancel()
         doomAnimator = null
         super.onDestroy()
+    }
+
+    private fun applySafeHeaderInsets() {
+        val contentRoot = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val firstChild = contentRoot.getChildAt(0) ?: return
+        val baseLeft = firstChild.paddingLeft
+        val baseRight = firstChild.paddingRight
+        val baseBottom = firstChild.paddingBottom
+
+        ViewCompat.setOnApplyWindowInsetsListener(firstChild) { v, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(
+                baseLeft + sysBars.left,
+                sysBars.top + dp(10f),
+                baseRight + sysBars.right,
+                baseBottom + sysBars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(firstChild)
     }
 
     private fun pinnedSet(): MutableSet<String> =
@@ -128,21 +152,85 @@ class MainActivity : AppCompatActivity() {
         val labels = arrayOf("English", "සිංහල (Sinhala)", "System Default")
         var selectedIdx = 0
 
-        AlertDialog.Builder(this)
-            .setTitle("Choose Language / භාෂාව තෝරන්න")
-            .setCancelable(false)
-            .setSingleChoiceItems(labels, selectedIdx) { _, which -> selectedIdx = which }
-            .setPositiveButton("Continue") { dialog, _ ->
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeSettingsCardDrawable()
+            setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
+            alpha = 0f
+            scaleX = 0.9f
+            scaleY = 0.9f
+        }
+        card.addView(TextView(this).apply {
+            text = "Choose Language / භාෂාව තෝරන්න"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, dp(12f))
+        })
+
+        val optionViews = mutableListOf<TextView>()
+        fun refreshOptions() {
+            optionViews.forEachIndexed { idx, tv ->
+                val active = idx == selectedIdx
+                tv.background = makeSquircleDrawable(active)
+                tv.text = (if (active) "◉  " else "○  ") + labels[idx]
+            }
+        }
+
+        labels.forEachIndexed { idx, _ ->
+            val row = TextView(this).apply {
+                textSize = 15f
+                setTextColor(Color.WHITE)
+                setPadding(dp(14f), dp(12f), dp(14f), dp(12f))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8f) }
+                setOnClickListener {
+                    selectedIdx = idx
+                    refreshOptions()
+                }
+            }
+            optionViews.add(row)
+            card.addView(row)
+        }
+        refreshOptions()
+
+        var dialog: AlertDialog? = null
+        card.addView(Button(this).apply {
+            text = "CONTINUE"
+            setTextColor(Color.WHITE)
+            background = makeSquircleDrawable(true)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(44f)
+            ).apply { topMargin = dp(6f) }
+            setOnClickListener {
                 extrasPrefs.edit()
                     .putString("app_language", tags[selectedIdx])
                     .putBoolean("language_selected", true)
                     .apply()
                 isLanguageDialogShowing = false
-                dialog.dismiss()
+                dialog?.dismiss()
                 applySavedLanguage(recreateIfNeeded = true)
                 ensureMediaPermissionAndScan()
             }
-            .show()
+        })
+
+        dialog = AlertDialog.Builder(this)
+            .setView(card)
+            .setCancelable(false)
+            .create().apply {
+                window?.setBackgroundDrawableResource(android.R.color.transparent)
+                show()
+            }
+
+        card.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(240L)
+            .setInterpolator(OvershootInterpolator(1.06f))
+            .start()
     }
 
     private fun attachCodeOnlyDoomSticker() {
@@ -151,23 +239,25 @@ class MainActivity : AppCompatActivity() {
             .takeIf { it != 0 }
             ?: resources.getIdentifier("ic_launcher_foreground", "mipmap", packageName)
                 .takeIf { it != 0 }
-            ?: return
+            ?: android.R.drawable.sym_def_app_icon
 
         if (root.findViewWithTag<View>("doom_sticker_overlay") != null) return
 
-        val size = dp(54f)
+        val size = dp(58f)
         val sticker = ImageView(this).apply {
             tag = "doom_sticker_overlay"
             setImageResource(doomResId)
-            alpha = 0.92f
+            alpha = 0.96f
+            elevation = dp(24f).toFloat()
             isClickable = false
             isFocusable = false
             layoutParams = FrameLayout.LayoutParams(size, size).apply {
                 gravity = Gravity.BOTTOM or Gravity.END
-                setMargins(0, 0, dp(14f), dp(18f))
+                setMargins(0, 0, dp(16f), dp(24f))
             }
         }
         root.addView(sticker)
+        sticker.bringToFront()
 
         val hopY = ObjectAnimator.ofFloat(sticker, View.TRANSLATION_Y, 0f, -dp(10f).toFloat(), 0f).apply {
             duration = 640L
@@ -199,44 +289,70 @@ class MainActivity : AppCompatActivity() {
     private fun bindHeaderButtons() {
         val resIdScan = resources.getIdentifier("btnScan", "id", packageName)
         if (resIdScan != 0) {
-            btnScan = findViewById(resIdScan)
-            btnScan?.setOnClickListener {
-                loadVideoFolders()
-                Toast.makeText(this, "Scanning... Doom approves.", Toast.LENGTH_SHORT).show()
+            btnScan = findViewById<Button>(resIdScan)?.apply {
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+                setOnClickListener {
+                    loadVideoFolders()
+                    Toast.makeText(this@MainActivity, "Scanning... Doom approves.", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
         val resIdSettings = resources.getIdentifier("btnSettings", "id", packageName)
         val resIdBattery = resources.getIdentifier("btnBatterySaver", "id", packageName)
 
-        if (resIdSettings != 0 && resIdBattery != 0) {
-            btnSettingsView = findViewById<View>(resIdSettings)?.apply { setOnClickListener { showZenoSettingsDialog() } }
-            btnBatteryView = findViewById<View>(resIdBattery)?.apply { setOnClickListener { toggleBatterySaver() } }
-            return
+        if (resIdSettings != 0) {
+            btnSettingsView = findViewById<View>(resIdSettings)?.apply {
+                setOnClickListener { showZenoSettingsDialog() }
+            }
+        }
+        if (resIdBattery != 0) {
+            btnBatteryView = findViewById<View>(resIdBattery)?.apply {
+                setOnClickListener { toggleBatterySaver() }
+            }
         }
 
         val scan = btnScan ?: return
-        val parent = scan.parent as? ViewGroup ?: return
+        val parent = scan.parent as? LinearLayout ?: return
+        parent.gravity = Gravity.CENTER_VERTICAL
 
-        val settingsBtn = ImageButton(this).apply {
-            setImageResource(android.R.drawable.ic_menu_preferences)
-            setColorFilter(Color.parseColor("#8CE8A9"))
-            contentDescription = "Settings"
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
-            setOnClickListener { showZenoSettingsDialog() }
+        // Remove overlapping stray icons inside header except title texts, action buttons, and SCAN
+        for (i in parent.childCount - 1 downTo 0) {
+            val child = parent.getChildAt(i)
+            val isKnown = child === scan ||
+                child === btnSettingsView ||
+                child === btnBatteryView ||
+                child.tag == "zeno_header_action"
+            if (!isKnown && child is ImageView) {
+                parent.removeViewAt(i)
+            }
         }
-        val batteryBtn = ImageButton(this).apply {
-            setImageResource(android.R.drawable.ic_lock_idle_charging)
-            setColorFilter(Color.parseColor("#8CE8A9"))
-            contentDescription = "Battery Saver"
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
-            setOnClickListener { toggleBatterySaver() }
+
+        if (btnSettingsView == null && btnBatteryView == null) {
+            val settingsBtn = ImageButton(this).apply {
+                tag = "zeno_header_action"
+                setImageResource(android.R.drawable.ic_menu_preferences)
+                setColorFilter(Color.parseColor("#8CE8A9"))
+                contentDescription = "Settings"
+                layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(6f) }
+                setOnClickListener { showZenoSettingsDialog() }
+            }
+            val batteryBtn = ImageButton(this).apply {
+                tag = "zeno_header_action"
+                setImageResource(android.R.drawable.ic_lock_idle_charging)
+                setColorFilter(Color.parseColor("#8CE8A9"))
+                contentDescription = "Battery Saver"
+                layoutParams = LinearLayout.LayoutParams(dp(38f), dp(38f)).apply { marginEnd = dp(6f) }
+                setOnClickListener { toggleBatterySaver() }
+            }
+            val idx = parent.indexOfChild(scan).coerceAtLeast(0)
+            parent.addView(batteryBtn, idx)
+            parent.addView(settingsBtn, idx)
+            btnBatteryView = batteryBtn
+            btnSettingsView = settingsBtn
         }
-        val idx = parent.indexOfChild(scan).coerceAtLeast(0)
-        parent.addView(batteryBtn, idx)
-        parent.addView(settingsBtn, idx)
-        btnBatteryView = batteryBtn
-        btnSettingsView = settingsBtn
     }
 
     private fun setupPinActionBar() {
