@@ -121,8 +121,8 @@ class PlayerActivity : AppCompatActivity() {
 
     private var currentAudioSessionId: Int = 0
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var soundBoostPercent: Int = 100
     private var soundBoostEnabled = false
-    private val boostTargetGainMb = 1200
 
     private var customAspectIndex = 0
     private val aspectPresets = listOf(
@@ -211,6 +211,12 @@ class PlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
 
+        soundBoostPercent = intent?.getIntExtra(
+            "sound_boost_percent",
+            extrasPrefs.getInt("sound_boost_percent", 100)
+        )?.coerceIn(100, 300) ?: 100
+        soundBoostEnabled = soundBoostPercent > 100
+
         loadPlaylistFromIntent()
         bindViews()
         setupExtrasOverlayAndButtons()
@@ -247,7 +253,8 @@ class PlayerActivity : AppCompatActivity() {
             ?: "unknown_video"
 
     private fun loadSavedEngine(): EngineMode {
-        val raw = extrasPrefs.getString("engine_mode", EngineMode.MEDIA3.name)
+        val intentEngine = intent?.getStringExtra("engine_mode")
+        val raw = intentEngine ?: extrasPrefs.getString("engine_mode", EngineMode.MEDIA3.name)
         return runCatching { EngineMode.valueOf(raw ?: EngineMode.MEDIA3.name) }
             .getOrElse { EngineMode.MEDIA3 }
     }
@@ -368,11 +375,15 @@ class PlayerActivity : AppCompatActivity() {
         }
         btnSoundBoost = makeMiniSquircleButton("BOOST") {
             if (activeEngine != EngineMode.MEDIA3) {
-                showCenterFeedback("Boost: HW (Media3) Only")
+                showCenterFeedback("Boost: Media3 Only")
             } else {
-                applySoundBoost(!soundBoostEnabled)
+                val next = !soundBoostEnabled
+                if (next && soundBoostPercent <= 100) {
+                    soundBoostPercent = 150
+                }
+                applySoundBoost(next)
                 applySquircleStyles()
-                showCenterFeedback(if (soundBoostEnabled) "Sound Boost ON" else "Sound Boost OFF")
+                showCenterFeedback(if (soundBoostEnabled) "Boost ${soundBoostPercent}%" else "Boost OFF")
             }
             scheduleHideControls()
         }
@@ -505,11 +516,18 @@ class PlayerActivity : AppCompatActivity() {
         val sessionId = currentAudioSessionId
         if (sessionId <= 0) return
 
+        val gainMb = if (enabled) {
+            val extraRatio = ((soundBoostPercent - 100).coerceAtLeast(0)) / 100f
+            (extraRatio * 1500f).toInt().coerceAtLeast(600)
+        } else {
+            0
+        }
+
         try {
             if (loudnessEnhancer == null) {
                 loudnessEnhancer = LoudnessEnhancer(sessionId)
             }
-            loudnessEnhancer?.setTargetGain(if (enabled) boostTargetGainMb else 0)
+            loudnessEnhancer?.setTargetGain(gainMb)
             loudnessEnhancer?.enabled = enabled
         } catch (_: Exception) {
         }
@@ -818,7 +836,7 @@ class PlayerActivity : AppCompatActivity() {
             appendLine("Media: $mediaId")
             appendLine("Resume Position: ${formatTime(pos)} ($pos ms)")
             appendLine("Battery Saver: $batterySaverEnabled")
-            appendLine("Sound Boost: $soundBoostEnabled")
+            appendLine("Sound Boost: $soundBoostEnabled ($soundBoostPercent%)")
             appendLine("Aspect Ratio: ${aspectPresets.getOrElse(customAspectIndex) { aspectPresets.first() }.first}")
             appendLine("Subtitle Sync Offset: ${subtitleOffsetMs} ms")
             appendLine("Filter Preset: ${filterPresets.getOrElse(activePresetIndex) { filterPresets.first() }.name}")
@@ -949,10 +967,12 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnAudio.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
-            val audioGroups = player.currentTracks.groups.filter {
-                it.type == C.TRACK_TYPE_AUDIO && it.isSupported
+            val player = exoPlayer
+            if (player == null) {
+                showCenterFeedback("Audio Picker: Media3 Only")
+                return@setOnClickListener
             }
+            val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
             val labels = mutableListOf(
                 if (player.volume == 0f) "Unmute Audio" else "Mute Audio"
             )
@@ -964,10 +984,10 @@ class PlayerActivity : AppCompatActivity() {
 
             audioGroups.forEachIndexed { gIdx, group ->
                 for (tIdx in 0 until group.length) {
-                    if (!group.isTrackSupported(tIdx)) continue
                     val fmt = group.getTrackFormat(tIdx)
                     val lang = fmt.language ?: "Track ${gIdx + 1}"
-                    val label = fmt.label?.let { "$it ($lang)" } ?: "Audio ($lang)"
+                    val ch = fmt.channelCount.takeIf { it > 0 }?.let { "${it}ch" } ?: ""
+                    val label = (fmt.label?.let { "$it ($lang)" } ?: "Audio ($lang $ch)").trim()
                     labels.add(label)
                     actions.add {
                         player.volume = 1f
@@ -989,10 +1009,12 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnSubtitle.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
-            val textGroups = player.currentTracks.groups.filter {
-                it.type == C.TRACK_TYPE_TEXT && it.isSupported
+            val player = exoPlayer
+            if (player == null) {
+                subtitlePickerLauncher.launch(arrayOf("*/*"))
+                return@setOnClickListener
             }
+            val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
             val labels = mutableListOf(
                 "Off (Disable Subtitles)",
                 "Load External Subtitle (.srt/.vtt)"
@@ -1012,7 +1034,6 @@ class PlayerActivity : AppCompatActivity() {
 
             textGroups.forEachIndexed { gIdx, group ->
                 for (tIdx in 0 until group.length) {
-                    if (!group.isTrackSupported(tIdx)) continue
                     val fmt = group.getTrackFormat(tIdx)
                     val lang = fmt.language ?: "Track ${gIdx + 1}"
                     val label = fmt.label?.let { "$it ($lang)" } ?: "Subtitle ($lang)"
