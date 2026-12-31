@@ -101,45 +101,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun resolveDoomResId(): Int =
-        runCatching {
-            listOf("doom_sticker", "victor_doom", "doom_victor", "dr_doom")
-                .firstNotNullOfOrNull { name ->
-                    resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
-                }
-                ?: resources.getIdentifier("ic_launcher_foreground", "mipmap", packageName)
-                    .takeIf { it != 0 }
-                ?: android.R.drawable.sym_def_app_icon
-        }.getOrDefault(android.R.drawable.sym_def_app_icon)
-
-    private fun wrapWithStaticDoomSticker(card: View, atTop: Boolean = true): FrameLayout {
-        val host = FrameLayout(this).apply {
-            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
-        }
-
-        val cardParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply {
-            if (atTop) topMargin = dp(22f) else bottomMargin = dp(22f)
-        }
-        host.addView(card, cardParams)
-
-        val size = dp(44f)
-        val sticker = ImageView(this).apply {
-            setImageResource(resolveDoomResId())
-            alpha = 0.96f
-            isClickable = false
-            isFocusable = false
-            layoutParams = FrameLayout.LayoutParams(size, size).apply {
-                gravity = if (atTop) (Gravity.TOP or Gravity.END) else (Gravity.BOTTOM or Gravity.END)
-                setMargins(0, if (atTop) dp(2f) else 0, dp(4f), if (atTop) 0 else dp(2f))
-            }
-        }
-        host.addView(sticker)
-        return host
-    }
-
     private fun applySafeHeaderInsets() {
         val contentRoot = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
         val firstChild = contentRoot.getChildAt(0) ?: return
@@ -201,7 +162,7 @@ class MainActivity : AppCompatActivity() {
             text = "Choose Language / භාෂාව තෝරන්න"
             textSize = 18f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, dp(34f), dp(12f))
+            setPadding(0, 0, 0, dp(12f))
         })
 
         val optionViews = mutableListOf<TextView>()
@@ -256,9 +217,8 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        val host = wrapWithStaticDoomSticker(card, atTop = true)
         dialog = AlertDialog.Builder(this)
-            .setView(host)
+            .setView(card)
             .setCancelable(false)
             .create().apply {
                 window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -284,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
                 setOnClickListener {
                     ensureMediaPermissionAndScan()
-                    Toast.makeText(this@MainActivity, "Scanning... Doom approves.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Scanning...", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -504,7 +464,7 @@ class MainActivity : AppCompatActivity() {
         val next = !extrasPrefs.getBoolean("battery_saver_enabled", false)
         extrasPrefs.edit().putBoolean("battery_saver_enabled", next).apply()
         applyHeaderButtonStyles()
-        Toast.makeText(this, if (next) "Battery Saver ON (Eco Doom)" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (next) "Battery Saver ON" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
     }
 
     private fun showZenoSettingsDialog() {
@@ -527,7 +487,7 @@ class MainActivity : AppCompatActivity() {
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4f), dp(2f), dp(34f), dp(12f))
+            setPadding(dp(4f), dp(2f), dp(4f), dp(12f))
         }
         val gear = ImageView(this).apply {
             setImageResource(android.R.drawable.ic_menu_preferences)
@@ -631,8 +591,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(ScrollView(this).apply { addView(rowsContainer) })
         card.addView(bottomClose)
 
-        val host = wrapWithStaticDoomSticker(card, atTop = true)
-        dialogRef = AlertDialog.Builder(this).setView(host).create().apply {
+        dialogRef = AlertDialog.Builder(this).setView(card).create().apply {
             window?.setBackgroundDrawableResource(android.R.color.transparent)
             setCanceledOnTouchOutside(true)
             setOnCancelListener { isDismissingSettings = false }
