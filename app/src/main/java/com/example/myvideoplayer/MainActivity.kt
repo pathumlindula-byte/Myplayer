@@ -1,4 +1,4 @@
-package com.example.myvideoplayer
+package com.kaveenthsara.zenoplayer
 
 import android.Manifest
 import android.animation.AnimatorSet
@@ -133,9 +133,8 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(false)
             .setSingleChoiceItems(labels, selectedIdx) { _, which -> selectedIdx = which }
             .setPositiveButton("Continue") { dialog, _ ->
-                val chosenTag = tags[selectedIdx]
                 extrasPrefs.edit()
-                    .putString("app_language", chosenTag)
+                    .putString("app_language", tags[selectedIdx])
                     .putBoolean("language_selected", true)
                     .apply()
                 isLanguageDialogShowing = false
@@ -211,12 +210,8 @@ class MainActivity : AppCompatActivity() {
         val resIdBattery = resources.getIdentifier("btnBatterySaver", "id", packageName)
 
         if (resIdSettings != 0 && resIdBattery != 0) {
-            btnSettingsView = findViewById<View>(resIdSettings)?.apply {
-                setOnClickListener { showZenoSettingsDialog() }
-            }
-            btnBatteryView = findViewById<View>(resIdBattery)?.apply {
-                setOnClickListener { toggleBatterySaver() }
-            }
+            btnSettingsView = findViewById<View>(resIdSettings)?.apply { setOnClickListener { showZenoSettingsDialog() } }
+            btnBatteryView = findViewById<View>(resIdBattery)?.apply { setOnClickListener { toggleBatterySaver() } }
             return
         }
 
@@ -230,7 +225,6 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
             setOnClickListener { showZenoSettingsDialog() }
         }
-
         val batteryBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_lock_idle_charging)
             setColorFilter(Color.parseColor("#8CE8A9"))
@@ -238,11 +232,9 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
             setOnClickListener { toggleBatterySaver() }
         }
-
-        val scanIndex = parent.indexOfChild(scan).coerceAtLeast(0)
-        parent.addView(batteryBtn, scanIndex)
-        parent.addView(settingsBtn, scanIndex)
-
+        val idx = parent.indexOfChild(scan).coerceAtLeast(0)
+        parent.addView(batteryBtn, idx)
+        parent.addView(settingsBtn, idx)
         btnBatteryView = batteryBtn
         btnSettingsView = settingsBtn
     }
@@ -263,14 +255,12 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(10f) }
         }
-
         val tvCount = TextView(this).apply {
             tag = "pin_count"
             textSize = 14f
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-
         val btnPin = Button(this).apply {
             text = "Pin"
             textSize = 12f
@@ -278,14 +268,13 @@ class MainActivity : AppCompatActivity() {
             background = makeSquircleDrawable(active = true)
             setOnClickListener {
                 val pinned = pinnedSet()
-                val allSelectedAlreadyPinned = selectedFolders.isNotEmpty() && pinned.containsAll(selectedFolders)
-                if (allSelectedAlreadyPinned) pinned.removeAll(selectedFolders) else pinned.addAll(selectedFolders)
+                val allPinned = selectedFolders.isNotEmpty() && pinned.containsAll(selectedFolders)
+                if (allPinned) pinned.removeAll(selectedFolders) else pinned.addAll(selectedFolders)
                 savePinnedSet(pinned)
                 exitSelectionMode()
                 renderFolders()
             }
         }
-
         val btnCancel = Button(this).apply {
             text = "✕"
             textSize = 12f
@@ -299,7 +288,6 @@ class MainActivity : AppCompatActivity() {
                 renderFolders()
             }
         }
-
         bar.addView(tvCount)
         bar.addView(btnPin)
         bar.addView(btnCancel)
@@ -332,39 +320,23 @@ class MainActivity : AppCompatActivity() {
         bar.visibility = View.VISIBLE
         bar.findViewWithTag<TextView>("pin_count")?.text = "${selectedFolders.size} selected"
         val btnPin = bar.getChildAt(1) as? Button
-        val pinned = pinnedSet()
-        btnPin?.text = if (pinned.containsAll(selectedFolders)) "Unpin" else "Pin"
+        btnPin?.text = if (pinnedSet().containsAll(selectedFolders)) "Unpin" else "Pin"
     }
 
-    private fun makeSquircleDrawable(active: Boolean): GradientDrawable {
-        val radius = dp(14f).toFloat()
-        val stroke = dp(1.4f)
-        return if (active) {
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.parseColor("#7A48B874"),
-                    Color.parseColor("#CC165232"),
-                    Color.parseColor("#E6091F13")
-                )
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radius
-                setStroke(stroke, Color.parseColor("#A8F0BE"))
-            }
-        } else {
-            GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.parseColor("#661A2B22"),
-                    Color.parseColor("#990B1510")
-                )
-            ).apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radius
-                setStroke(stroke, Color.parseColor("#6676E8A5"))
-            }
-        }
+    private fun makeSquircleDrawable(active: Boolean): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        if (active) intArrayOf(
+            Color.parseColor("#7A48B874"),
+            Color.parseColor("#CC165232"),
+            Color.parseColor("#E6091F13")
+        ) else intArrayOf(
+            Color.parseColor("#661A2B22"),
+            Color.parseColor("#990B1510")
+        )
+    ).apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(14f).toFloat()
+        setStroke(dp(1.4f), if (active) Color.parseColor("#A8F0BE") else Color.parseColor("#6676E8A5"))
     }
 
     private fun makeSettingsCardDrawable(): GradientDrawable = GradientDrawable(
@@ -381,22 +353,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyHeaderButtonStyles() {
-        val batteryOn = extrasPrefs.getBoolean("battery_saver_enabled", false)
-        val lockOn = extrasPrefs.getBoolean("app_lock_enabled", false)
-        btnSettingsView?.background = makeSquircleDrawable(active = lockOn)
-        btnBatteryView?.background = makeSquircleDrawable(active = batteryOn)
-        btnScan?.background = makeSquircleDrawable(active = true)
+        btnSettingsView?.background = makeSquircleDrawable(extrasPrefs.getBoolean("app_lock_enabled", false))
+        btnBatteryView?.background = makeSquircleDrawable(extrasPrefs.getBoolean("battery_saver_enabled", false))
+        btnScan?.background = makeSquircleDrawable(true)
     }
 
     private fun toggleBatterySaver() {
         val next = !extrasPrefs.getBoolean("battery_saver_enabled", false)
         extrasPrefs.edit().putBoolean("battery_saver_enabled", next).apply()
         applyHeaderButtonStyles()
-        Toast.makeText(
-            this,
-            if (next) "Battery Saver ON (Eco Doom)" else "Battery Saver OFF",
-            Toast.LENGTH_SHORT
-        ).show()
+        Toast.makeText(this, if (next) "Battery Saver ON (Eco Doom)" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
     }
 
     private fun showZenoSettingsDialog() {
@@ -419,7 +385,6 @@ class MainActivity : AppCompatActivity() {
             scaleY = 0.88f
             translationY = dp(28f).toFloat()
         }
-
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -453,32 +418,23 @@ class MainActivity : AppCompatActivity() {
             if (isDismissingSettings) return
             isDismissingSettings = true
             gear.animate().rotationBy(-90f).setDuration(180L).start()
-            card.animate()
-                .alpha(0f)
-                .scaleX(0.92f)
-                .scaleY(0.92f)
-                .translationY(dp(18f).toFloat())
-                .setDuration(180L)
-                .setInterpolator(AccelerateDecelerateInterpolator())
+            card.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).translationY(dp(18f).toFloat())
+                .setDuration(180L).setInterpolator(AccelerateDecelerateInterpolator())
                 .withEndAction {
                     runCatching { dlg.dismiss() }
                     afterAction?.invoke()
-                }
-                .start()
+                }.start()
         }
-
         closeBtn.setOnClickListener { dismissWithAnim() }
 
         val rowsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val animatedRows = mutableListOf<View>()
-
         fun addDivider() {
             rowsContainer.addView(View(this).apply {
                 setBackgroundColor(Color.parseColor("#2A76E8A5"))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
             })
         }
-
         fun makeRow(
             iconRes: Int,
             title: String,
@@ -492,7 +448,6 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6f), dp(11f), dp(6f), dp(11f))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 alpha = 0f
                 translationX = dp(18f).toFloat()
             }
@@ -501,316 +456,228 @@ class MainActivity : AppCompatActivity() {
                 setColorFilter(if (isDisabledInfo) Color.parseColor("#E07A7A") else Color.parseColor("#8CF0A8"))
                 layoutParams = LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginEnd = dp(14f) }
             }
-            val textCol = LinearLayout(this).apply {
+            val col = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val tvTitle = TextView(this).apply {
+            col.addView(TextView(this).apply {
                 text = title
                 textSize = 15f
                 setTextColor(if (isDisabledInfo) Color.parseColor("#F2B8B8") else Color.WHITE)
-            }
-            val tvSub = TextView(this).apply {
+            })
+            col.addView(TextView(this).apply {
                 text = subtitle
                 textSize = 12f
                 setTextColor(Color.parseColor("#A5C2B2"))
-                setPadding(0, dp(2f), 0, 0)
-            }
-            textCol.addView(tvTitle)
-            textCol.addView(tvSub)
+            })
             row.addView(icon)
-            row.addView(textCol)
-
+            row.addView(col)
             if (isSwitch) {
-                val sw = SwitchCompat(this).apply {
+                row.addView(SwitchCompat(this).apply {
                     isChecked = switchChecked
                     thumbTintList = ColorStateList.valueOf(Color.WHITE)
                     trackTintList = ColorStateList.valueOf(
                         if (switchChecked) Color.parseColor("#35C773") else Color.parseColor("#384B41")
                     )
                     setOnClickListener { dismissWithAnim { onClick() } }
-                }
-                row.addView(sw)
+                })
             } else if (!isDisabledInfo) {
-                val chev = TextView(this).apply {
+                row.addView(TextView(this).apply {
                     text = "›"
                     textSize = 22f
                     setTextColor(Color.parseColor("#B6CFC1"))
-                    setPadding(dp(8f), 0, dp(2f), 0)
-                }
-                row.addView(chev)
+                })
             }
-
-            if (!isDisabledInfo) {
-                row.setOnClickListener { dismissWithAnim { onClick() } }
-            }
+            if (!isDisabledInfo) row.setOnClickListener { dismissWithAnim { onClick() } }
             animatedRows.add(row)
             return row
         }
 
         rowsContainer.addView(makeRow(android.R.drawable.ic_lock_lock, "Set / Change App Lock PIN", "Protect your videos with a PIN") { showSetPinDialog() })
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_secure, "Enable / Disable App Lock", if (lockEnabled) "App lock is currently ON" else "App lock is currently OFF", isSwitch = true, switchChecked = lockEnabled) { toggleAppLockWithAuth() })
+        rowsContainer.addView(makeRow(android.R.drawable.ic_secure, "Enable / Disable App Lock", if (lockEnabled) "ON" else "OFF", true, lockEnabled) { toggleAppLockWithAuth() })
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_media_play, "Video Engine Switch", if (currentEngine == "MEDIA3") "Current: ExoPlayer" else "Current: System Light") {
-            val nextEngine = if (currentEngine == "MEDIA3") "SYSTEM_LIGHT" else "MEDIA3"
-            extrasPrefs.edit().putString("engine_mode", nextEngine).apply()
-            Toast.makeText(this, "Engine set to $nextEngine", Toast.LENGTH_SHORT).show()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_media_play, "Video Engine Switch", "Current: $currentEngine") {
+            val next = if (currentEngine == "MEDIA3") "SYSTEM_LIGHT" else "MEDIA3"
+            extrasPrefs.edit().putString("engine_mode", next).apply()
+            Toast.makeText(this, "Engine: $next", Toast.LENGTH_SHORT).show()
         })
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_lock_silent_mode_off, "Default Sound Boost", "Current: ${currentBoost}%") {
-            val nextBoost = when { currentBoost < 150 -> 150; currentBoost < 200 -> 200; else -> 100 }
-            extrasPrefs.edit().putInt("sound_boost_percent", nextBoost).apply()
-            Toast.makeText(this, "Sound Boost: $nextBoost%", Toast.LENGTH_SHORT).show()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_lock_silent_mode_off, "Default Sound Boost", "Current: $currentBoost%") {
+            val next = when { currentBoost < 150 -> 150; currentBoost < 200 -> 200; else -> 100 }
+            extrasPrefs.edit().putInt("sound_boost_percent", next).apply()
+            Toast.makeText(this, "Boost: $next%", Toast.LENGTH_SHORT).show()
         })
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_menu_recent_history, "Open Last Exported History", "View your recent exports") { showLatestExportDialog() })
+        rowsContainer.addView(makeRow(android.R.drawable.ic_menu_recent_history, "Open Last Exported History", "Recent exports") { showLatestExportDialog() })
         addDivider()
         rowsContainer.addView(makeRow(android.R.drawable.ic_menu_myplaces, "Select Language", langLabel) { showLanguageDialog() })
         addDivider()
-        rowsContainer.addView(
-            makeRow(
-                android.R.drawable.ic_dialog_alert,
-                "Not Supported in System Light",
-                "Audio track picker, VLC boost (>100%), SRT sync",
-                isDisabledInfo = true
-            ) {}
-        )
+        rowsContainer.addView(makeRow(android.R.drawable.ic_dialog_alert, "Not Supported in System Light", "Audio picker, VLC boost (>100%), SRT sync", isDisabledInfo = true) {})
 
         val bottomClose = Button(this).apply {
             text = "✕"
             textSize = 16f
             setTextColor(Color.WHITE)
-            background = makeSquircleDrawable(active = false)
+            background = makeSquircleDrawable(false)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(42f)
             ).apply { topMargin = dp(10f) }
             setOnClickListener { dismissWithAnim() }
         }
-
         card.addView(ScrollView(this).apply { addView(rowsContainer) })
         card.addView(bottomClose)
 
-        dialogRef = AlertDialog.Builder(this)
-            .setView(card)
-            .create().apply {
-                window?.setBackgroundDrawableResource(android.R.color.transparent)
-                setCanceledOnTouchOutside(true)
-                setOnCancelListener { isDismissingSettings = false }
-                show()
-            }
-
+        dialogRef = AlertDialog.Builder(this).setView(card).create().apply {
+            window?.setBackgroundDrawableResource(android.R.color.transparent)
+            setCanceledOnTouchOutside(true)
+            setOnCancelListener { isDismissingSettings = false }
+            show()
+        }
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
             .setDuration(260L).setInterpolator(OvershootInterpolator(1.08f)).start()
-        gear.animate().rotationBy(90f).setDuration(320L).setInterpolator(OvershootInterpolator(1.2f)).start()
-        animatedRows.forEachIndexed { idx, row ->
-            row.animate().alpha(1f).translationX(0f)
-                .setStartDelay(60L + idx * 35L).setDuration(210L)
-                .setInterpolator(AccelerateDecelerateInterpolator()).start()
+        gear.animate().rotationBy(90f).setDuration(320L).start()
+        animatedRows.forEachIndexed { i, r ->
+            r.animate().alpha(1f).translationX(0f)
+                .setStartDelay(60L + i * 35L).setDuration(210L).start()
         }
     }
 
     private fun showLanguageDialog() {
         val tags = arrayOf("system", "en", "si")
         val labels = arrayOf("System Default", "English", "සිංහල (Sinhala)")
-        val currentTag = extrasPrefs.getString("app_language", "system") ?: "system"
-        val checkedIdx = tags.indexOf(currentTag).coerceAtLeast(0)
-
-        AlertDialog.Builder(this)
-            .setTitle("Select Language")
-            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
-                extrasPrefs.edit()
-                    .putString("app_language", tags[which])
-                    .putBoolean("language_selected", true)
-                    .apply()
-                applySavedLanguage(recreateIfNeeded = true)
-                Toast.makeText(this, "Language: ${labels[which]}", Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        val checked = tags.indexOf(extrasPrefs.getString("app_language", "system")).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Select Language").setSingleChoiceItems(labels, checked) { d, w ->
+            extrasPrefs.edit().putString("app_language", tags[w]).putBoolean("language_selected", true).apply()
+            applySavedLanguage(true)
+            d.dismiss()
+        }.setNegativeButton("Cancel", null).show()
     }
 
     private fun showSetPinDialog() {
-        val currentPin = extrasPrefs.getString("app_lock_pin", "") ?: ""
         val input = EditText(this).apply {
-            hint = if (currentPin.isEmpty()) "Enter new 4+ digit PIN" else "Enter new PIN (or blank to clear)"
+            hint = "Enter 4+ digit PIN (blank to clear)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
-            addView(input)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("App Lock PIN")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val pin = input.text.toString().trim()
-                extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
-                isUnlockedThisSession = pin.isEmpty()
-                applyHeaderButtonStyles()
-                Toast.makeText(this, if (pin.isNotEmpty()) "PIN Saved & Lock ON" else "PIN Cleared", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        AlertDialog.Builder(this).setTitle("App Lock PIN").setView(input).setPositiveButton("Save") { _, _ ->
+            val pin = input.text.toString().trim()
+            extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
+            isUnlockedThisSession = pin.isEmpty()
+            applyHeaderButtonStyles()
+        }.setNegativeButton("Cancel", null).show()
     }
 
     private fun toggleAppLockWithAuth() {
-        val current = extrasPrefs.getBoolean("app_lock_enabled", false)
+        val cur = extrasPrefs.getBoolean("app_lock_enabled", false)
         val pin = extrasPrefs.getString("app_lock_pin", "") ?: ""
-        if (!current && pin.isEmpty()) { showSetPinDialog(); return }
-        if (current) {
+        if (!cur && pin.isEmpty()) { showSetPinDialog(); return }
+        if (cur) {
             verifyPinOrBiometric {
                 extrasPrefs.edit().putBoolean("app_lock_enabled", false).apply()
                 isUnlockedThisSession = true
                 applyHeaderButtonStyles()
-                Toast.makeText(this, "App Lock OFF", Toast.LENGTH_SHORT).show()
             }
         } else {
             extrasPrefs.edit().putBoolean("app_lock_enabled", true).apply()
             applyHeaderButtonStyles()
-            Toast.makeText(this, "App Lock ON", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun enforceAppLockIfNeeded() {
-        val lockEnabled = extrasPrefs.getBoolean("app_lock_enabled", false)
-        if (!lockEnabled || isUnlockedThisSession || isPromptShowing) return
-        verifyPinOrBiometric { isUnlockedThisSession = true }
+        if (extrasPrefs.getBoolean("app_lock_enabled", false) && !isUnlockedThisSession && !isPromptShowing) {
+            verifyPinOrBiometric { isUnlockedThisSession = true }
+        }
     }
 
     private fun verifyPinOrBiometric(onSuccess: () -> Unit) {
         val canBio = BiometricManager.from(this).canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         ) == BiometricManager.BIOMETRIC_SUCCESS
-
-        if (canBio) {
-            isPromptShowing = true
-            val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    isPromptShowing = false; onSuccess()
-                }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    isPromptShowing = false; showPinUnlockDialog(onSuccess)
-                }
-            })
-            prompt.authenticate(
-                BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Zeno Player Locked")
-                    .setSubtitle("Unlock to continue")
-                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-                    .build()
-            )
-        } else {
-            showPinUnlockDialog(onSuccess)
-        }
+        if (!canBio) { showPinUnlockDialog(onSuccess); return }
+        isPromptShowing = true
+        BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) { isPromptShowing = false; onSuccess() }
+            override fun onAuthenticationError(c: Int, s: CharSequence) { isPromptShowing = false; showPinUnlockDialog(onSuccess) }
+        }).authenticate(
+            BiometricPrompt.PromptInfo.Builder()
+                .setTitle("Zeno Player Locked")
+                .setSubtitle("Unlock to continue")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                .build()
+        )
     }
 
     private fun showPinUnlockDialog(onSuccess: () -> Unit) {
-        val savedPin = extrasPrefs.getString("app_lock_pin", "") ?: ""
-        if (savedPin.isEmpty()) { onSuccess(); return }
-        val input = EditText(this).apply {
-            hint = "Enter PIN"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Unlock Zeno Player")
-            .setView(input)
-            .setCancelable(false)
-            .setPositiveButton("Unlock") { _, _ ->
-                if (input.text.toString().trim() == savedPin) onSuccess()
-                else { Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show(); showPinUnlockDialog(onSuccess) }
-            }
-            .setNegativeButton("Exit") { _, _ -> finishAffinity() }
-            .show()
+        val saved = extrasPrefs.getString("app_lock_pin", "") ?: ""
+        if (saved.isEmpty()) { onSuccess(); return }
+        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
+        AlertDialog.Builder(this).setTitle("Unlock Zeno Player").setView(input).setCancelable(false)
+            .setPositiveButton("Unlock") { _, _ -> if (input.text.toString().trim() == saved) onSuccess() else showPinUnlockDialog(onSuccess) }
+            .setNegativeButton("Exit") { _, _ -> finishAffinity() }.show()
     }
 
     private fun showLatestExportDialog() {
-        val dir = File(getExternalFilesDir(null) ?: filesDir, "exports")
-        val latest = dir.listFiles()?.maxByOrNull { it.lastModified() }
-        if (latest == null) { Toast.makeText(this, "No exported history yet", Toast.LENGTH_SHORT).show(); return }
+        val latest = File(getExternalFilesDir(null) ?: filesDir, "exports").listFiles()?.maxByOrNull { it.lastModified() }
+        if (latest == null) { Toast.makeText(this, "No exports yet", Toast.LENGTH_SHORT).show(); return }
         AlertDialog.Builder(this).setTitle(latest.name)
-            .setMessage(runCatching { latest.readText() }.getOrDefault("Unable to read export."))
+            .setMessage(runCatching { latest.readText() }.getOrDefault(""))
             .setPositiveButton("OK", null).show()
     }
 
     private fun ensureMediaPermissionAndScan() {
         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
         else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isEmpty()) loadVideoFolders() else permissionLauncher.launch(missing.toTypedArray())
+        if (perms.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }) loadVideoFolders()
+        else permissionLauncher.launch(perms)
     }
 
-    private fun resolveFolderName(bucketName: String?, relativePath: String?, dataPath: String?): String {
-        val cleanBucket = bucketName?.trim().orEmpty()
-        if (cleanBucket.isNotEmpty() && cleanBucket != "0") {
-            return cleanBucket
-        }
-
-        val cleanRel = relativePath?.trim('/')?.split('/')?.lastOrNull { it.isNotBlank() && it != "0" }
-        if (!cleanRel.isNullOrBlank()) {
-            return cleanRel
-        }
-
-        val parentName = dataPath
-            ?.let { File(it).parentFile?.name }
-            ?.trim()
+    private fun resolveFolderName(bucket: String?, relPath: String?, dataPath: String?): String {
+        val b = bucket?.trim().orEmpty()
+        if (b.isNotEmpty() && b != "0") return b
+        val r = relPath?.trim('/')?.split('/')?.lastOrNull { it.isNotBlank() && it != "0" }
+        if (!r.isNullOrBlank()) return r
+        val p = dataPath?.let { File(it).parentFile?.name }?.trim()
             ?.takeIf { it.isNotBlank() && it != "0" && it != "emulated" && it != "storage" }
-        if (!parentName.isNullOrBlank()) {
-            return parentName
-        }
-
-        return "Internal Videos"
+        return p ?: "Internal Videos"
     }
 
     private fun loadVideoFolders() {
         val map = LinkedHashMap<String, MutableList<VideoItem>>()
-        val projection = mutableListOf(
+        val proj = mutableListOf(
             MediaStore.Video.Media._ID,
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Video.Media.DISPLAY_NAME,
             MediaStore.Video.Media.TITLE
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            projection.add(MediaStore.Video.Media.RELATIVE_PATH)
-        }
-        @Suppress("DEPRECATION")
-        projection.add(MediaStore.Video.Media.DATA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) proj.add(MediaStore.Video.Media.RELATIVE_PATH)
+        @Suppress("DEPRECATION") proj.add(MediaStore.Video.Media.DATA)
 
         contentResolver.query(
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-            projection.toTypedArray(),
+            proj.toTypedArray(),
             null,
             null,
             "${MediaStore.Video.Media.DATE_ADDED} DESC"
-        )?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-            val bucketCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
-            val displayCol = cursor.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
-            val titleCol = cursor.getColumnIndex(MediaStore.Video.Media.TITLE)
-            val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
-            } else -1
-            @Suppress("DEPRECATION")
-            val dataCol = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
-
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                val bucket = if (bucketCol >= 0) cursor.getString(bucketCol) else null
-                val relPath = if (relCol >= 0) cursor.getString(relCol) else null
-                val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
-                val folderName = resolveFolderName(bucket, relPath, dataPath)
-
-                val rawDisplay = if (displayCol >= 0) cursor.getString(displayCol) else null
-                val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
-                val videoTitle = rawTitle?.takeIf { it.isNotBlank() }
-                    ?: rawDisplay?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+        )?.use { c ->
+            val idCol = c.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val bCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+            val dCol = c.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
+            val tCol = c.getColumnIndex(MediaStore.Video.Media.TITLE)
+            val rCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH) else -1
+            @Suppress("DEPRECATION") val pCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
+            while (c.moveToNext()) {
+                val id = c.getLong(idCol)
+                val folder = resolveFolderName(
+                    if (bCol >= 0) c.getString(bCol) else null,
+                    if (rCol >= 0) c.getString(rCol) else null,
+                    if (pCol >= 0) c.getString(pCol) else null
+                )
+                val title = (if (tCol >= 0) c.getString(tCol) else null)?.takeIf { it.isNotBlank() }
+                    ?: (if (dCol >= 0) c.getString(dCol) else null)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
                     ?: "Video $id"
-
                 val uri = Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString())
-                map.getOrPut(folderName) { mutableListOf() }.add(VideoItem(uri, videoTitle))
+                map.getOrPut(folder) { mutableListOf() }.add(VideoItem(uri, title))
             }
         }
         cachedFolders = map
@@ -821,98 +688,67 @@ class MainActivity : AppCompatActivity() {
         val containerId = resources.getIdentifier("folderContainer", "id", packageName)
         val container = if (containerId != 0) findViewById<LinearLayout>(containerId) else null ?: return
         container.removeAllViews()
-
         val pinned = pinnedSet()
         val sorted = cachedFolders.entries.sortedWith { a, b ->
-            val aPinned = a.key in pinned
-            val bPinned = b.key in pinned
-            if (aPinned != bPinned) {
-                if (aPinned) -1 else 1
-            } else {
-                a.key.lowercase().compareTo(b.key.lowercase())
-            }
+            val ap = a.key in pinned
+            val bp = b.key in pinned
+            if (ap != bp) (if (ap) -1 else 1) else a.key.lowercase().compareTo(b.key.lowercase())
         }
-
-        sorted.forEach { (folderName, videos) ->
-            val isPinned = folderName in pinned
-            val isSelected = folderName in selectedFolders
-
+        sorted.forEach { (folder, videos) ->
+            val isPinned = folder in pinned
+            val isSelected = folder in selectedFolders
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
-                background = makeSquircleDrawable(active = isSelected || isPinned)
-                gravity = Gravity.CENTER_VERTICAL
+                background = makeSquircleDrawable(isSelected || isPinned)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(10f) }
-
-                setOnLongClickListener {
-                    enterSelectionMode(folderName)
-                    true
-                }
+                setOnLongClickListener { enterSelectionMode(folder); true }
                 setOnClickListener {
                     if (selectionMode) {
-                        if (folderName in selectedFolders) selectedFolders.remove(folderName) else selectedFolders.add(folderName)
+                        if (folder in selectedFolders) selectedFolders.remove(folder) else selectedFolders.add(folder)
                         if (selectedFolders.isEmpty()) exitSelectionMode() else updatePinActionBar()
                         renderFolders()
-                    } else {
-                        showFolderVideosDialog(folderName, videos)
-                    }
+                    } else showFolderVideosDialog(folder, videos)
                 }
             }
-
             val prefix = when {
                 selectionMode && isSelected -> "☑ "
                 selectionMode -> "☐ "
                 isPinned -> "📌 "
                 else -> ""
             }
-            val title = TextView(this).apply {
-                text = "$prefix$folderName"
-                textSize = 18f
-                setTextColor(Color.WHITE)
-            }
-            val count = TextView(this).apply {
+            row.addView(TextView(this).apply { text = "$prefix$folder"; textSize = 18f; setTextColor(Color.WHITE) })
+            row.addView(TextView(this).apply {
                 text = "${videos.size} ${if (videos.size == 1) "video" else "videos"}"
                 textSize = 13f
                 setTextColor(Color.parseColor("#B8D4C4"))
-            }
-            row.addView(title)
-            row.addView(count)
+            })
             container.addView(row)
         }
     }
 
-    private fun showFolderVideosDialog(folderName: String, videos: List<VideoItem>) {
+    private fun showFolderVideosDialog(folder: String, videos: List<VideoItem>) {
         if (videos.isEmpty()) return
-        val labels = videos.mapIndexed { idx, item -> "${idx + 1}. ${item.title}" }.toTypedArray()
-
-        AlertDialog.Builder(this)
-            .setTitle("$folderName (${videos.size})")
-            .setItems(labels) { _, which ->
-                openFolderInPlayer(folderName, videos, startIndex = which)
-            }
-            .setPositiveButton("Play All") { _, _ ->
-                openFolderInPlayer(folderName, videos, startIndex = 0)
-            }
-            .setNegativeButton("Close", null)
-            .show()
+        val labels = videos.mapIndexed { i, v -> "${i + 1}. ${v.title}" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("$folder (${videos.size})")
+            .setItems(labels) { _, w -> openFolderInPlayer(folder, videos, w) }
+            .setPositiveButton("Play All") { _, _ -> openFolderInPlayer(folder, videos, 0) }
+            .setNegativeButton("Close", null).show()
     }
 
-    private fun openFolderInPlayer(folderName: String, videos: List<VideoItem>, startIndex: Int) {
-        if (videos.isEmpty()) return
-        val safeIdx = startIndex.coerceIn(0, videos.lastIndex)
-        val uris = videos.map { it.uri }
-        val intent = Intent(this, PlayerActivity::class.java).apply {
-            data = uris[safeIdx]
-            putStringArrayListExtra("playlist_uris", ArrayList(uris.map { it.toString() }))
-            putExtra("video_index", safeIdx)
-            putExtra("video_title", videos[safeIdx].title)
-            putExtra("folder_name", folderName)
-        }
-        startActivity(intent)
+    private fun openFolderInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
+        val safe = idx.coerceIn(0, videos.lastIndex)
+        startActivity(Intent(this, PlayerActivity::class.java).apply {
+            data = videos[safe].uri
+            putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
+            putExtra("video_index", safe)
+            putExtra("video_title", videos[safe].title)
+            putExtra("folder_name", folder)
+        })
     }
 
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 }
