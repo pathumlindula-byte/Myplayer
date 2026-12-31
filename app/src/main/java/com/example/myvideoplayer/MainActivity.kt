@@ -25,6 +25,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -56,6 +57,9 @@ class MainActivity : AppCompatActivity() {
     private var selectionMode = false
     private var lastScanMessage: String = "Scanning videos..."
 
+    private var activeFolderName: String? = null
+    private var fullScreenFolderView: View? = null
+
     private var isUnlockedThisSession = false
     private var isPromptShowing = false
     private var isLanguageDialogShowing = false
@@ -73,6 +77,17 @@ class MainActivity : AppCompatActivity() {
             setContentView(buildFallbackRootLayout())
         }
 
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (activeFolderName != null) {
+                    closeFolderFullScreen()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
         runCatching { applySafeHeaderInsets() }
         runCatching { bindHeaderButtons() }
         runCatching { setupPinActionBar() }
@@ -89,6 +104,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         runCatching { applyHeaderButtonStyles() }
         window?.decorView?.findViewWithTag<View>("zeno_floating_actions")?.bringToFront()
+        fullScreenFolderView?.bringToFront()
         if (extrasPrefs.getBoolean("language_selected", false)) {
             enforceAppLockIfNeeded()
         }
@@ -162,9 +178,10 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(firstChild) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val topPad = (sysBars.top + dp(18f)).coerceAtLeast(dp(42f))
             v.setPadding(
                 baseLeft + sysBars.left,
-                sysBars.top + dp(10f),
+                topPad,
                 baseRight + sysBars.right,
                 baseBottom + sysBars.bottom
             )
@@ -452,12 +469,12 @@ class MainActivity : AppCompatActivity() {
     private fun makeSquircleDrawable(active: Boolean): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
         if (active) intArrayOf(
-            Color.parseColor("#7A48B874"),
-            Color.parseColor("#CC165232"),
-            Color.parseColor("#E6091F13")
+            Color.parseColor("#E6257A4B"),
+            Color.parseColor("#F212472A"),
+            Color.parseColor("#FA081B11")
         ) else intArrayOf(
-            Color.parseColor("#661A2B22"),
-            Color.parseColor("#990B1510")
+            Color.parseColor("#E616261E"),
+            Color.parseColor("#F50A130E")
         )
     ).apply {
         shape = GradientDrawable.RECTANGLE
@@ -468,9 +485,9 @@ class MainActivity : AppCompatActivity() {
     private fun makeSettingsCardDrawable(): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
         intArrayOf(
-            Color.parseColor("#D910241A"),
-            Color.parseColor("#E609140E"),
-            Color.parseColor("#F2050A07")
+            Color.parseColor("#F70D2117"),
+            Color.parseColor("#FA08140D"),
+            Color.parseColor("#FF050B08")
         )
     ).apply {
         shape = GradientDrawable.RECTANGLE
@@ -845,7 +862,7 @@ class MainActivity : AppCompatActivity() {
                         if (folder in selectedFolders) selectedFolders.remove(folder) else selectedFolders.add(folder)
                         if (selectedFolders.isEmpty()) exitSelectionMode() else updatePinActionBar()
                         renderFolders()
-                    } else showFolderVideosDialog(folder, videos)
+                    } else openFolderFullScreen(folder, videos)
                 }
             }
             val prefix = when {
@@ -864,13 +881,128 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showFolderVideosDialog(folder: String, videos: List<VideoItem>) {
+    private fun openFolderFullScreen(folder: String, videos: List<VideoItem>) {
         if (videos.isEmpty()) return
-        val labels = videos.mapIndexed { i, v -> "${i + 1}. ${v.title}" }.toTypedArray()
-        AlertDialog.Builder(this).setTitle("$folder (${videos.size})")
-            .setItems(labels) { _, w -> openFolderInPlayer(folder, videos, w) }
-            .setPositiveButton("Play All") { _, _ -> openFolderInPlayer(folder, videos, 0) }
-            .setNegativeButton("Close", null).show()
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
+        closeFolderFullScreen()
+
+        activeFolderName = folder
+
+        val screen = LinearLayout(this).apply {
+            tag = "zeno_fullscreen_folder"
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#06100B"))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setPadding(dp(14f), dp(42f), dp(14f), dp(18f))
+            isClickable = true
+            isFocusable = true
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12f) }
+        }
+
+        val backBtn = Button(this).apply {
+            text = "←"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            background = makeSquircleDrawable(active = false)
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+            setOnClickListener { closeFolderFullScreen() }
+        }
+
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(12f)
+            }
+        }
+        titleBox.addView(TextView(this).apply {
+            text = folder
+            textSize = 20f
+            setTextColor(Color.WHITE)
+        })
+        titleBox.addView(TextView(this).apply {
+            text = "${videos.size} ${if (videos.size == 1) "video" else "videos"}"
+            textSize = 12f
+            setTextColor(Color.parseColor("#9BC4AD"))
+        })
+
+        val playAllBtn = Button(this).apply {
+            text = "PLAY ALL"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = makeSquircleDrawable(active = true)
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            setOnClickListener { openFolderInPlayer(folder, videos, 0) }
+        }
+
+        topBar.addView(backBtn)
+        topBar.addView(titleBox)
+        topBar.addView(playAllBtn)
+        screen.addView(topBar)
+
+        val scroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        videos.forEachIndexed { idx, video ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+                background = makeSquircleDrawable(active = false)
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10f) }
+                setOnClickListener { openFolderInPlayer(folder, videos, idx) }
+            }
+            card.addView(TextView(this).apply {
+                text = "${idx + 1}. ${video.title}"
+                textSize = 16f
+                setTextColor(Color.WHITE)
+            })
+            card.addView(TextView(this).apply {
+                text = "Tap to play"
+                textSize = 12f
+                setTextColor(Color.parseColor("#9BC4AD"))
+                setPadding(0, dp(3f), 0, 0)
+            })
+            listBox.addView(card)
+        }
+
+        scroll.addView(listBox)
+        screen.addView(scroll)
+
+        root.addView(screen)
+        screen.bringToFront()
+        fullScreenFolderView = screen
+    }
+
+    private fun closeFolderFullScreen() {
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
+        fullScreenFolderView?.let { v -> root?.removeView(v) }
+        fullScreenFolderView = null
+        activeFolderName = null
     }
 
     private fun openFolderInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
