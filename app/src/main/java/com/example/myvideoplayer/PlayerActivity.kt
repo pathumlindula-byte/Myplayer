@@ -101,7 +101,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnFullScale: ImageButton
     private lateinit var btnFullscreenResize: ImageButton
 
-    // Scoped extras (no extra files needed)
     private lateinit var filterOverlay: View
     private lateinit var extraScroll: HorizontalScrollView
     private lateinit var extraBar: LinearLayout
@@ -120,12 +119,11 @@ class PlayerActivity : AppCompatActivity() {
     private var useHardwareDecoder = true
     private var externalSubtitleUri: Uri? = null
 
-    // Sound boost (Media3 audioSessionId)
+    private var currentAudioSessionId: Int = 0
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var soundBoostEnabled = false
     private val boostTargetGainMb = 1200
 
-    // Custom aspect ratio & subtitle sync
     private var customAspectIndex = 0
     private val aspectPresets = listOf(
         "Auto (Original)" to 0f,
@@ -154,7 +152,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
     private var extraControlsVisible: Boolean
-        get() = extrasPrefs.getBoolean("extra_controls_visible", true) // default unhide
+        get() = extrasPrefs.getBoolean("extra_controls_visible", true)
         set(value) = extrasPrefs.edit().putBoolean("extra_controls_visible", value).apply()
 
     private var batterySaverEnabled: Boolean
@@ -218,7 +216,6 @@ class PlayerActivity : AppCompatActivity() {
         setupExtrasOverlayAndButtons()
         hideSystemBars()
 
-        // Strict manual lock: default MEDIA3, no auto-switch
         activeEngine = loadSavedEngine()
         useHardwareDecoder = (activeEngine == EngineMode.MEDIA3)
         val resumePos = loadResumePosition(currentMediaId(), activeEngine)
@@ -505,7 +502,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun applySoundBoost(enabled: Boolean) {
         soundBoostEnabled = enabled
-        val sessionId = exoPlayer?.audioSessionId ?: 0
+        val sessionId = currentAudioSessionId
         if (sessionId <= 0) return
 
         try {
@@ -692,6 +689,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun releaseAllEngines() {
         progressHandler.removeCallbacks(progressRunnable)
         releaseSoundBoost()
+        currentAudioSessionId = 0
         exoPlayer?.release()
         exoPlayer = null
         systemVideoView?.stopPlayback()
@@ -852,6 +850,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun buildMedia3Player(startPositionMs: Long, playWhenReady: Boolean) {
         progressHandler.removeCallbacks(progressRunnable)
         releaseSoundBoost()
+        currentAudioSessionId = 0
         exoPlayer?.release()
 
         val extensionMode = if (useHardwareDecoder) {
@@ -886,12 +885,9 @@ class PlayerActivity : AppCompatActivity() {
             player.playWhenReady = playWhenReady
         }
 
-        if (soundBoostEnabled) {
-            applySoundBoost(true)
-        }
-
         player.addListener(object : Player.Listener {
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                currentAudioSessionId = audioSessionId
                 if (soundBoostEnabled) {
                     applySoundBoost(true)
                 }
@@ -1244,21 +1240,32 @@ class PlayerActivity : AppCompatActivity() {
                         showUnlockButtonTemporary()
                         return true
                     }
-                    val player = exoPlayer ?: return true
                     val width = playerRoot.width.takeIf { it > 0 } ?: 1
                     val seekDeltaMs = 10_000L
 
                     when {
                         e.x < width * 0.35f -> {
-                            player.seekTo((player.currentPosition - seekDeltaMs).coerceAtLeast(0L))
+                            val target = (currentPositionMs() - seekDeltaMs).coerceAtLeast(0L)
+                            when (activeEngine) {
+                                EngineMode.MEDIA3 -> exoPlayer?.seekTo(target)
+                                EngineMode.SYSTEM_LIGHT -> systemVideoView?.seekTo(target.toInt())
+                            }
                             showCenterFeedback("-10s")
                         }
                         e.x > width * 0.65f -> {
-                            val duration = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-                            player.seekTo((player.currentPosition + seekDeltaMs).coerceAtMost(duration))
+                            val duration = when (activeEngine) {
+                                EngineMode.MEDIA3 -> exoPlayer?.duration?.takeIf { it > 0 } ?: Long.MAX_VALUE
+                                EngineMode.SYSTEM_LIGHT -> systemVideoView?.duration?.takeIf { it > 0 }?.toLong() ?: Long.MAX_VALUE
+                            }
+                            val target = (currentPositionMs() + seekDeltaMs).coerceAtMost(duration)
+                            when (activeEngine) {
+                                EngineMode.MEDIA3 -> exoPlayer?.seekTo(target)
+                                EngineMode.SYSTEM_LIGHT -> systemVideoView?.seekTo(target.toInt())
+                            }
                             showCenterFeedback("+10s")
                         }
                         else -> {
+                            val player = exoPlayer
                             val isZoomedOrShrunk = currentScale > 1.05f || currentScale < 0.95f
                             if (isZoomedOrShrunk || playerView.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT || customAspectIndex > 0) {
                                 customAspectIndex = 0
@@ -1268,14 +1275,21 @@ class PlayerActivity : AppCompatActivity() {
                                 applyCustomAspectRatio()
                                 applySquircleStyles()
                                 showCenterFeedback("Reset 100%")
-                            } else if (player.playbackState == Player.STATE_ENDED) {
-                                player.seekTo(0L)
-                                player.playWhenReady = true
-                                player.play()
-                            } else if (player.isPlaying) {
-                                player.pause()
+                            } else if (player != null) {
+                                if (player.playbackState == Player.STATE_ENDED) {
+                                    player.seekTo(0L)
+                                    player.playWhenReady = true
+                                    player.play()
+                                } else if (player.isPlaying) {
+                                    player.pause()
+                                } else {
+                                    player.play()
+                                }
                             } else {
-                                player.play()
+                                val vv = systemVideoView
+                                if (vv != null) {
+                                    if (vv.isPlaying) vv.pause() else vv.start()
+                                }
                             }
                         }
                     }
