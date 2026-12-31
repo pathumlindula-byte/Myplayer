@@ -823,10 +823,15 @@ class MainActivity : AppCompatActivity() {
         container.removeAllViews()
 
         val pinned = pinnedSet()
-        val sorted = cachedFolders.entries.sortedWith(
-            compareByDescending>> { entry -> entry.key in pinned }
-                .thenBy { entry -> entry.key.lowercase() }
-        )
+        val sorted = cachedFolders.entries.sortedWith { a, b ->
+            val aPinned = a.key in pinned
+            val bPinned = b.key in pinned
+            if (aPinned != bPinned) {
+                if (aPinned) -1 else 1
+            } else {
+                a.key.lowercase().compareTo(b.key.lowercase())
+            }
+        }
 
         sorted.forEach { (folderName, videos) ->
             val isPinned = folderName in pinned
