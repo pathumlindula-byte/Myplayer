@@ -1,6 +1,9 @@
-package com.kaveenthsara.zenoplayer
+package com.example.myvideoplayer
 
 import android.Manifest
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -18,6 +21,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -48,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var btnSettingsView: View? = null
     private var btnBatteryView: View? = null
     private var pinActionBar: LinearLayout? = null
+    private var doomAnimator: AnimatorSet? = null
 
     private var cachedFolders: Map<String, List<VideoItem>> = emptyMap()
     private val selectedFolders = LinkedHashSet<String>()
@@ -70,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
         bindHeaderButtons()
         setupPinActionBar()
+        attachCodeOnlyDoomSticker()
         applyHeaderButtonStyles()
 
         if (!extrasPrefs.getBoolean("language_selected", false)) {
@@ -85,6 +91,12 @@ class MainActivity : AppCompatActivity() {
         if (extrasPrefs.getBoolean("language_selected", false)) {
             enforceAppLockIfNeeded()
         }
+    }
+
+    override fun onDestroy() {
+        doomAnimator?.cancel()
+        doomAnimator = null
+        super.onDestroy()
     }
 
     private fun pinnedSet(): MutableSet<String> =
@@ -134,13 +146,64 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun attachCodeOnlyDoomSticker() {
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val doomResId = resources.getIdentifier("doom_sticker", "drawable", packageName)
+            .takeIf { it != 0 }
+            ?: resources.getIdentifier("ic_launcher_foreground", "mipmap", packageName)
+                .takeIf { it != 0 }
+            ?: return
+
+        if (root.findViewWithTag<View>("doom_sticker_overlay") != null) return
+
+        val size = dp(54f)
+        val sticker = ImageView(this).apply {
+            tag = "doom_sticker_overlay"
+            setImageResource(doomResId)
+            alpha = 0.92f
+            isClickable = false
+            isFocusable = false
+            layoutParams = FrameLayout.LayoutParams(size, size).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                setMargins(0, 0, dp(14f), dp(18f))
+            }
+        }
+        root.addView(sticker)
+
+        val hopY = ObjectAnimator.ofFloat(sticker, View.TRANSLATION_Y, 0f, -dp(10f).toFloat(), 0f).apply {
+            duration = 640L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val tilt = ObjectAnimator.ofFloat(sticker, View.ROTATION, -8f, 8f, -8f).apply {
+            duration = 640L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val squashX = ObjectAnimator.ofFloat(sticker, View.SCALE_X, 1.0f, 1.09f, 0.95f, 1.0f).apply {
+            duration = 640L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val squashY = ObjectAnimator.ofFloat(sticker, View.SCALE_Y, 1.0f, 0.91f, 1.06f, 1.0f).apply {
+            duration = 640L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+
+        doomAnimator = AnimatorSet().apply {
+            playTogether(hopY, tilt, squashX, squashY)
+            start()
+        }
+    }
+
     private fun bindHeaderButtons() {
         val resIdScan = resources.getIdentifier("btnScan", "id", packageName)
         if (resIdScan != 0) {
             btnScan = findViewById(resIdScan)
             btnScan?.setOnClickListener {
                 loadVideoFolders()
-                Toast.makeText(this, "Scanning videos...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Scanning... Doom approves.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -329,7 +392,11 @@ class MainActivity : AppCompatActivity() {
         val next = !extrasPrefs.getBoolean("battery_saver_enabled", false)
         extrasPrefs.edit().putBoolean("battery_saver_enabled", next).apply()
         applyHeaderButtonStyles()
-        Toast.makeText(this, if (next) "Battery Saver ON" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (next) "Battery Saver ON (Eco Doom)" else "Battery Saver OFF",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun showZenoSettingsDialog() {
@@ -530,6 +597,7 @@ class MainActivity : AppCompatActivity() {
             .create().apply {
                 window?.setBackgroundDrawableResource(android.R.color.transparent)
                 setCanceledOnTouchOutside(true)
+                setOnCancelListener { isDismissingSettings = false }
                 show()
             }
 
@@ -737,9 +805,9 @@ class MainActivity : AppCompatActivity() {
 
                 val rawDisplay = if (displayCol >= 0) cursor.getString(displayCol) else null
                 val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
-                val videoTitle = (rawTitle?.takeIf { it.isNotBlank() }
+                val videoTitle = rawTitle?.takeIf { it.isNotBlank() }
                     ?: rawDisplay?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
-                    ?: "Video $id")
+                    ?: "Video $id"
 
                 val uri = Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString())
                 map.getOrPut(folderName) { mutableListOf() }.add(VideoItem(uri, videoTitle))
@@ -756,8 +824,8 @@ class MainActivity : AppCompatActivity() {
 
         val pinned = pinnedSet()
         val sorted = cachedFolders.entries.sortedWith(
-            compareByDescending>> { it.key in pinned }
-                .thenBy { it.key.lowercase() }
+            compareByDescending>> { entry -> entry.key in pinned }
+                .thenBy { entry -> entry.key.lowercase() }
         )
 
         sorted.forEach { (folderName, videos) ->
