@@ -6,12 +6,14 @@ import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.GestureDetector
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -20,6 +22,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
@@ -100,18 +103,40 @@ class PlayerActivity : AppCompatActivity() {
 
     // Scoped extras (no extra files needed)
     private lateinit var filterOverlay: View
+    private lateinit var extraScroll: HorizontalScrollView
     private lateinit var extraBar: LinearLayout
     private lateinit var btnToggleExtras: Button
     private lateinit var btnBatterySaver: Button
     private lateinit var btnFilterPreset: Button
     private lateinit var btnBookmark: Button
     private lateinit var btnExportHistory: Button
+    private lateinit var btnSoundBoost: Button
+    private lateinit var btnAspectRatio: Button
+    private lateinit var btnSubtitleSync: Button
 
     private var exoPlayer: ExoPlayer? = null
     private var systemVideoView: VideoView? = null
     private var activeEngine = EngineMode.MEDIA3
     private var useHardwareDecoder = true
     private var externalSubtitleUri: Uri? = null
+
+    // Sound boost (Media3 audioSessionId)
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var soundBoostEnabled = false
+    private val boostTargetGainMb = 1200
+
+    // Custom aspect ratio & subtitle sync
+    private var customAspectIndex = 0
+    private val aspectPresets = listOf(
+        "Auto (Original)" to 0f,
+        "16:9" to (16f / 9f),
+        "4:3" to (4f / 3f),
+        "21:9" to (21f / 9f)
+    )
+
+    private var subtitleOffsetMs: Long = 0L
+    private val syncOptions = arrayOf("-2.0s", "-1.0s", "-0.5s", "0.0s (Reset)", "+0.5s", "+1.0s", "+2.0s")
+    private val syncDeltas = longArrayOf(-2000L, -1000L, -500L, 0L, 500L, 1000L, 2000L)
 
     private var playlistUris: List<Uri> = emptyList()
     private var currentIndex: Int = 0
@@ -178,13 +203,8 @@ class PlayerActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
             externalSubtitleUri = uri
-            val player = exoPlayer ?: return@registerForActivityResult
-            val pos = player.currentPosition
-            val shouldPlay = player.playWhenReady
-            val currentUri = playlistUris.getOrNull(currentIndex) ?: intent?.data ?: return@registerForActivityResult
-            player.setMediaItem(buildMediaItem(currentUri, uri), pos)
-            player.prepare()
-            player.playWhenReady = shouldPlay
+            subtitleOffsetMs = 0L
+            reloadCurrentMediaWithSubtitle(uri)
             showCenterFeedback("Subtitle Loaded")
         }
 
@@ -211,6 +231,12 @@ class PlayerActivity : AppCompatActivity() {
             applyBatterySaverBrightness(true)
         }
         applyExtraControlsVisibility(animate = false)
+
+        playerView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (customAspectIndex > 0) {
+                applyCustomAspectRatio()
+            }
+        }
 
         setupButtons()
         setupPlayerGestures()
@@ -298,18 +324,23 @@ class PlayerActivity : AppCompatActivity() {
         val overlayIndex = (playerRoot.indexOfChild(controlsOverlay)).coerceAtLeast(0)
         playerRoot.addView(filterOverlay, overlayIndex)
 
-        extraBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+        extraScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
             layoutParams = RelativeLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                RelativeLayout.LayoutParams.WRAP_CONTENT,
+                RelativeLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 addRule(RelativeLayout.ALIGN_PARENT_START)
                 addRule(RelativeLayout.BELOW, R.id.btnBack)
                 topMargin = dp(8f)
                 marginStart = dp(10f)
+                marginEnd = dp(10f)
             }
+        }
+
+        extraBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(2f), dp(4f), dp(2f), dp(4f))
         }
 
         btnToggleExtras = makeMiniSquircleButton(">") {
@@ -338,13 +369,36 @@ class PlayerActivity : AppCompatActivity() {
             exportHistoryReport()
             scheduleHideControls()
         }
+        btnSoundBoost = makeMiniSquircleButton("BOOST") {
+            if (activeEngine != EngineMode.MEDIA3) {
+                showCenterFeedback("Boost: HW (Media3) Only")
+            } else {
+                applySoundBoost(!soundBoostEnabled)
+                applySquircleStyles()
+                showCenterFeedback(if (soundBoostEnabled) "Sound Boost ON" else "Sound Boost OFF")
+            }
+            scheduleHideControls()
+        }
+        btnAspectRatio = makeMiniSquircleButton("AR") {
+            showCustomAspectDialog()
+            scheduleHideControls()
+        }
+        btnSubtitleSync = makeMiniSquircleButton("SYNC") {
+            showSubtitleSyncDialog()
+            scheduleHideControls()
+        }
 
         extraBar.addView(btnToggleExtras)
         extraBar.addView(btnBatterySaver)
         extraBar.addView(btnFilterPreset)
         extraBar.addView(btnBookmark)
         extraBar.addView(btnExportHistory)
-        controlsOverlay.addView(extraBar)
+        extraBar.addView(btnSoundBoost)
+        extraBar.addView(btnAspectRatio)
+        extraBar.addView(btnSubtitleSync)
+
+        extraScroll.addView(extraBar)
+        controlsOverlay.addView(extraScroll)
     }
 
     private fun makeMiniSquircleButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
@@ -394,16 +448,19 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applySquircleStyles() {
-        val extraButtons = listOf(btnBatterySaver, btnFilterPreset, btnBookmark, btnExportHistory)
-        extraButtons.forEach { it.background = makeSquircleDrawable(active = false) }
-
         btnToggleExtras.background = makeSquircleDrawable(active = extraControlsVisible)
         btnBatterySaver.background = makeSquircleDrawable(active = batterySaverEnabled)
         btnFilterPreset.background = makeSquircleDrawable(active = activePresetIndex > 0)
         btnBookmark.background = makeSquircleDrawable(active = getBookmarks(currentMediaId()).isNotEmpty())
         btnExportHistory.background = makeSquircleDrawable(active = false)
+        btnSoundBoost.background = makeSquircleDrawable(active = soundBoostEnabled)
+        btnAspectRatio.background = makeSquircleDrawable(active = customAspectIndex > 0)
+        btnSubtitleSync.background = makeSquircleDrawable(active = subtitleOffsetMs != 0L)
 
-        val playerButtons = listOf(btnSpeed, btnCrop, btnRotate, btnPrev, btnNext, btnZoom, btnFullScale, btnFullscreenResize)
+        val playerButtons = listOf(
+            btnSpeed, btnCrop, btnRotate, btnPrev, btnNext,
+            btnZoom, btnFullScale, btnFullscreenResize
+        )
         playerButtons.forEach { view ->
             view.background = makeSquircleDrawable(active = false, radiusDp = 16f)
         }
@@ -413,7 +470,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applyExtraControlsVisibility(animate: Boolean) {
-        val collapsible = listOf(btnBatterySaver, btnFilterPreset, btnBookmark, btnExportHistory)
+        val collapsible = listOf(
+            btnBatterySaver, btnFilterPreset, btnBookmark, btnExportHistory,
+            btnSoundBoost, btnAspectRatio, btnSubtitleSync
+        )
         val visible = extraControlsVisible
         collapsible.forEach { btn ->
             btn.animate().cancel()
@@ -441,6 +501,144 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         btnToggleExtras.text = if (visible) "<" else ">"
+    }
+
+    private fun applySoundBoost(enabled: Boolean) {
+        soundBoostEnabled = enabled
+        val sessionId = exoPlayer?.audioSessionId ?: 0
+        if (sessionId <= 0) return
+
+        try {
+            if (loudnessEnhancer == null) {
+                loudnessEnhancer = LoudnessEnhancer(sessionId)
+            }
+            loudnessEnhancer?.setTargetGain(if (enabled) boostTargetGainMb else 0)
+            loudnessEnhancer?.enabled = enabled
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseSoundBoost() {
+        try {
+            loudnessEnhancer?.enabled = false
+            loudnessEnhancer?.release()
+        } catch (_: Exception) {
+        }
+        loudnessEnhancer = null
+    }
+
+    private fun showCustomAspectDialog() {
+        val labels = aspectPresets.map { it.first }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Custom Aspect Ratio")
+            .setSingleChoiceItems(labels, customAspectIndex) { dialog, which ->
+                customAspectIndex = which
+                applyCustomAspectRatio()
+                applySquircleStyles()
+                showCenterFeedback(aspectPresets[which].first)
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun applyCustomAspectRatio() {
+        val targetRatio = aspectPresets.getOrElse(customAspectIndex) { aspectPresets.first() }.second
+        val surface = playerView.videoSurfaceView ?: return
+        val w = playerView.width
+        val h = playerView.height
+        if (w <= 0 || h <= 0) return
+
+        if (targetRatio <= 0f) {
+            surface.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            applySurfaceScale(currentScale)
+            return
+        }
+
+        val viewRatio = w.toFloat() / h.toFloat()
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        if (viewRatio > targetRatio) {
+            lp.height = h
+            lp.width = (h * targetRatio).toInt()
+        } else {
+            lp.width = w
+            lp.height = (w / targetRatio).toInt()
+        }
+        lp.gravity = Gravity.CENTER
+        surface.layoutParams = lp
+        applySurfaceScale(currentScale)
+    }
+
+    private fun showSubtitleSyncDialog() {
+        val currentIdx = syncDeltas.indexOfFirst { it == subtitleOffsetMs }.takeIf { it >= 0 } ?: 3
+        AlertDialog.Builder(this)
+            .setTitle("Subtitle Sync")
+            .setSingleChoiceItems(syncOptions, currentIdx) { dialog, which ->
+                subtitleOffsetMs = syncDeltas[which]
+                val subUri = externalSubtitleUri
+                if (subUri != null && activeEngine == EngineMode.MEDIA3) {
+                    reloadCurrentMediaWithSubtitle(subUri)
+                }
+                applySquircleStyles()
+                showCenterFeedback("Sub Sync: ${syncOptions[which]}")
+                dialog.dismiss()
+            }
+            .show()
+    }
+
+    private fun reloadCurrentMediaWithSubtitle(sourceUri: Uri) {
+        val player = exoPlayer ?: return
+        val pos = player.currentPosition
+        val shouldPlay = player.playWhenReady
+        val currentUri = playlistUris.getOrNull(currentIndex) ?: intent?.data ?: return
+        val effectiveSubUri = if (subtitleOffsetMs != 0L) {
+            buildShiftedSrtUri(sourceUri, subtitleOffsetMs) ?: sourceUri
+        } else {
+            sourceUri
+        }
+        player.setMediaItem(buildMediaItem(currentUri, effectiveSubUri), pos)
+        player.prepare()
+        player.playWhenReady = shouldPlay
+    }
+
+    private fun buildShiftedSrtUri(sourceUri: Uri, offsetMs: Long): Uri? {
+        if (offsetMs == 0L) return sourceUri
+        return runCatching {
+            val raw = contentResolver.openInputStream(sourceUri)?.bufferedReader()?.readText() ?: return null
+            val shifted = shiftSrtTimestamps(raw, offsetMs)
+            val outFile = File(cacheDir, "sync_sub_${currentIndex}.srt")
+            outFile.writeText(shifted)
+            Uri.fromFile(outFile)
+        }.getOrNull()
+    }
+
+    private fun shiftSrtTimestamps(srt: String, offsetMs: Long): String {
+        val regex = Regex("""(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})""")
+        fun toMs(h: String, m: String, s: String, ms: String): Long =
+            h.toLong() * 3_600_000L + m.toLong() * 60_000L + s.toLong() * 1_000L + ms.toLong()
+
+        fun fmt(totalMs: Long): String {
+            val clamped = totalMs.coerceAtLeast(0L)
+            val h = clamped / 3_600_000L
+            val rem1 = clamped % 3_600_000L
+            val m = rem1 / 60_000L
+            val rem2 = rem1 % 60_000L
+            val s = rem2 / 1_000L
+            val ms = rem2 % 1_000L
+            return "%02d:%02d:%02d,%03d".format(h, m, s, ms)
+        }
+
+        return regex.replace(srt) { match ->
+            val (h1, m1, s1, ms1, h2, m2, s2, ms2) = match.destructured
+            val start = toMs(h1, m1, s1, ms1) + offsetMs
+            val end = toMs(h2, m2, s2, ms2) + offsetMs
+            "${fmt(start)} --> ${fmt(end)}"
+        }
     }
 
     private fun startEngine(engine: EngineMode, startPositionMs: Long, playWhenReady: Boolean) {
@@ -493,6 +691,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun releaseAllEngines() {
         progressHandler.removeCallbacks(progressRunnable)
+        releaseSoundBoost()
         exoPlayer?.release()
         exoPlayer = null
         systemVideoView?.stopPlayback()
@@ -621,6 +820,9 @@ class PlayerActivity : AppCompatActivity() {
             appendLine("Media: $mediaId")
             appendLine("Resume Position: ${formatTime(pos)} ($pos ms)")
             appendLine("Battery Saver: $batterySaverEnabled")
+            appendLine("Sound Boost: $soundBoostEnabled")
+            appendLine("Aspect Ratio: ${aspectPresets.getOrElse(customAspectIndex) { aspectPresets.first() }.first}")
+            appendLine("Subtitle Sync Offset: ${subtitleOffsetMs} ms")
             appendLine("Filter Preset: ${filterPresets.getOrElse(activePresetIndex) { filterPresets.first() }.name}")
             appendLine("Bookmarks:")
             bookmarks.forEach { appendLine(" - ${formatTime(it.positionMs)} : ${it.note}") }
@@ -649,6 +851,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun buildMedia3Player(startPositionMs: Long, playWhenReady: Boolean) {
         progressHandler.removeCallbacks(progressRunnable)
+        releaseSoundBoost()
         exoPlayer?.release()
 
         val extensionMode = if (useHardwareDecoder) {
@@ -672,12 +875,28 @@ class PlayerActivity : AppCompatActivity() {
 
         val activeUri = playlistUris.getOrNull(currentIndex)
         if (activeUri != null) {
-            player.setMediaItem(buildMediaItem(activeUri, externalSubtitleUri), startPositionMs)
+            val subUri = externalSubtitleUri
+            val effectiveSubUri = if (subUri != null && subtitleOffsetMs != 0L) {
+                buildShiftedSrtUri(subUri, subtitleOffsetMs) ?: subUri
+            } else {
+                subUri
+            }
+            player.setMediaItem(buildMediaItem(activeUri, effectiveSubUri), startPositionMs)
             player.prepare()
             player.playWhenReady = playWhenReady
         }
 
+        if (soundBoostEnabled) {
+            applySoundBoost(true)
+        }
+
         player.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (soundBoostEnabled) {
+                    applySoundBoost(true)
+                }
+            }
+
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 btnPlayPause.setImageResource(
                     if (isPlaying) android.R.drawable.ic_media_pause
@@ -691,6 +910,9 @@ class PlayerActivity : AppCompatActivity() {
                     val duration = player.duration.coerceAtLeast(0L)
                     seekBar.max = duration.toInt()
                     tvTotalTime.text = formatTime(duration)
+                    if (customAspectIndex > 0) {
+                        applyCustomAspectRatio()
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
                     if (player.repeatMode != Player.REPEAT_MODE_ONE) {
@@ -827,6 +1049,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnCrop.setOnClickListener {
+            customAspectIndex = 0
             resetPinchZoom()
             resizeModeIndex = (resizeModeIndex + 1) % 3
             playerView.resizeMode = when (resizeModeIndex) {
@@ -834,6 +1057,7 @@ class PlayerActivity : AppCompatActivity() {
                 1 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
                 else -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             }
+            applySquircleStyles()
             showCenterFeedback("Aspect Updated")
             scheduleHideControls()
         }
@@ -853,6 +1077,7 @@ class PlayerActivity : AppCompatActivity() {
             if (playlistUris.size > 1 && (player?.currentPosition ?: 0L) < 3_000L) {
                 currentIndex = if (currentIndex - 1 < 0) playlistUris.lastIndex else currentIndex - 1
                 externalSubtitleUri = null
+                subtitleOffsetMs = 0L
                 startEngine(activeEngine, 0L, true)
                 showCenterFeedback("Previous Video")
             } else {
@@ -868,6 +1093,7 @@ class PlayerActivity : AppCompatActivity() {
             if (playlistUris.size > 1) {
                 currentIndex = (currentIndex + 1) % playlistUris.size
                 externalSubtitleUri = null
+                subtitleOffsetMs = 0L
                 startEngine(activeEngine, 0L, true)
                 showCenterFeedback("Next Video")
             } else {
@@ -922,18 +1148,22 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnFullScale.setOnClickListener {
+            customAspectIndex = 0
             resetPinchZoom()
             resizeModeIndex = 2
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            applySquircleStyles()
             showCenterFeedback("Full Scale")
             scheduleHideControls()
         }
 
         btnFullscreenResize.setOnClickListener {
+            customAspectIndex = 0
             resetPinchZoom()
             resizeModeIndex = 0
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             hideSystemBars()
+            applySquircleStyles()
             showCenterFeedback("Fit Screen")
             scheduleHideControls()
         }
@@ -1030,10 +1260,13 @@ class PlayerActivity : AppCompatActivity() {
                         }
                         else -> {
                             val isZoomedOrShrunk = currentScale > 1.05f || currentScale < 0.95f
-                            if (isZoomedOrShrunk || playerView.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+                            if (isZoomedOrShrunk || playerView.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT || customAspectIndex > 0) {
+                                customAspectIndex = 0
                                 resetPinchZoom()
                                 resizeModeIndex = 0
                                 playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                applyCustomAspectRatio()
+                                applySquircleStyles()
                                 showCenterFeedback("Reset 100%")
                             } else if (player.playbackState == Player.STATE_ENDED) {
                                 player.seekTo(0L)
