@@ -5,10 +5,12 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -16,11 +18,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
+import android.widget.VideoView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -37,9 +43,28 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 class PlayerActivity : AppCompatActivity() {
+
+    private enum class EngineMode {
+        MEDIA3,
+        SYSTEM_LIGHT
+    }
+
+    private data class BookmarkEntry(
+        val positionMs: Long,
+        val note: String
+    )
+
+    private data class FilterPreset(
+        val name: String,
+        val brightness: Float,
+        val tintColor: Int
+    )
 
     private lateinit var playerRoot: FrameLayout
     private lateinit var playerView: PlayerView
@@ -73,7 +98,18 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnFullScale: ImageButton
     private lateinit var btnFullscreenResize: ImageButton
 
+    // Scoped extras (no extra files needed)
+    private lateinit var filterOverlay: View
+    private lateinit var extraBar: LinearLayout
+    private lateinit var btnToggleExtras: Button
+    private lateinit var btnBatterySaver: Button
+    private lateinit var btnFilterPreset: Button
+    private lateinit var btnBookmark: Button
+    private lateinit var btnExportHistory: Button
+
     private var exoPlayer: ExoPlayer? = null
+    private var systemVideoView: VideoView? = null
+    private var activeEngine = EngineMode.MEDIA3
     private var useHardwareDecoder = true
     private var externalSubtitleUri: Uri? = null
 
@@ -90,6 +126,26 @@ class PlayerActivity : AppCompatActivity() {
     private val minScale = 0.6f
     private val maxScale = 3.0f
     private var resizeModeIndex = 0
+
+    private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
+    private var extraControlsVisible: Boolean
+        get() = extrasPrefs.getBoolean("extra_controls_visible", true) // default unhide
+        set(value) = extrasPrefs.edit().putBoolean("extra_controls_visible", value).apply()
+
+    private var batterySaverEnabled: Boolean
+        get() = extrasPrefs.getBoolean("battery_saver_enabled", false)
+        set(value) = extrasPrefs.edit().putBoolean("battery_saver_enabled", value).apply()
+
+    private var activePresetIndex: Int
+        get() = extrasPrefs.getInt("filter_preset_idx", 0)
+        set(value) = extrasPrefs.edit().putInt("filter_preset_idx", value).apply()
+
+    private val filterPresets = listOf(
+        FilterPreset("Normal", -1f, Color.TRANSPARENT),
+        FilterPreset("Cinema Warm", 0.88f, Color.parseColor("#24FFAE52")),
+        FilterPreset("OLED Dim", 0.55f, Color.parseColor("#4D050A07")),
+        FilterPreset("Crisp View", 1.0f, Color.parseColor("#1476E8A5"))
+    )
 
     private val hideControlsHandler = Handler(Looper.getMainLooper())
     private val hideControlsRunnable = Runnable { setControlsVisible(false) }
@@ -139,12 +195,42 @@ class PlayerActivity : AppCompatActivity() {
 
         loadPlaylistFromIntent()
         bindViews()
+        setupExtrasOverlayAndButtons()
         hideSystemBars()
-        buildPlayer(startPositionMs = 0L, playWhenReady = true)
-        setDecoderBadge(isHw = true)
+
+        // Strict manual lock: default MEDIA3, no auto-switch
+        activeEngine = loadSavedEngine()
+        useHardwareDecoder = (activeEngine == EngineMode.MEDIA3)
+        val resumePos = loadResumePosition(currentMediaId(), activeEngine)
+
+        startEngine(activeEngine, startPositionMs = resumePos, playWhenReady = true)
+        setDecoderBadge(isHw = activeEngine == EngineMode.MEDIA3)
+        applySquircleStyles()
+        applyFilterPreset(activePresetIndex, updateBrightness = !batterySaverEnabled)
+        if (batterySaverEnabled) {
+            applyBatterySaverBrightness(true)
+        }
+        applyExtraControlsVisibility(animate = false)
+
         setupButtons()
         setupPlayerGestures()
         setControlsVisible(true)
+    }
+
+    private fun currentMediaId(): String =
+        playlistUris.getOrNull(currentIndex)?.toString()
+            ?: intent?.data?.toString()
+            ?: intent?.getStringExtra("video_title")
+            ?: "unknown_video"
+
+    private fun loadSavedEngine(): EngineMode {
+        val raw = extrasPrefs.getString("engine_mode", EngineMode.MEDIA3.name)
+        return runCatching { EngineMode.valueOf(raw ?: EngineMode.MEDIA3.name) }
+            .getOrElse { EngineMode.MEDIA3 }
+    }
+
+    private fun saveEngineMode(mode: EngineMode) {
+        extrasPrefs.edit().putString("engine_mode", mode.name).apply()
     }
 
     private fun loadPlaylistFromIntent() {
@@ -199,6 +285,350 @@ class PlayerActivity : AppCompatActivity() {
         btnFullscreenResize = findViewById(R.id.btnFullscreenResize)
     }
 
+    private fun setupExtrasOverlayAndButtons() {
+        filterOverlay = View(this).apply {
+            isClickable = false
+            isFocusable = false
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val overlayIndex = (playerRoot.indexOfChild(controlsOverlay)).coerceAtLeast(0)
+        playerRoot.addView(filterOverlay, overlayIndex)
+
+        extraBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+            layoutParams = RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                addRule(RelativeLayout.ALIGN_PARENT_START)
+                addRule(RelativeLayout.BELOW, R.id.btnBack)
+                topMargin = dp(8f)
+                marginStart = dp(10f)
+            }
+        }
+
+        btnToggleExtras = makeMiniSquircleButton(">") {
+            extraControlsVisible = !extraControlsVisible
+            applyExtraControlsVisibility(animate = true)
+            showCenterFeedback(if (extraControlsVisible) "Extras Shown" else "Extras Hidden")
+            scheduleHideControls()
+        }
+        btnBatterySaver = makeMiniSquircleButton("BAT") {
+            val next = !batterySaverEnabled
+            batterySaverEnabled = next
+            applyBatterySaverBrightness(next)
+            applySquircleStyles()
+            showCenterFeedback(if (next) "Battery Saver ON" else "Battery Saver OFF")
+            scheduleHideControls()
+        }
+        btnFilterPreset = makeMiniSquircleButton("FX") {
+            showFilterPresetDialog()
+            scheduleHideControls()
+        }
+        btnBookmark = makeMiniSquircleButton("BM") {
+            showBookmarkDialog()
+            scheduleHideControls()
+        }
+        btnExportHistory = makeMiniSquircleButton("EXP") {
+            exportHistoryReport()
+            scheduleHideControls()
+        }
+
+        extraBar.addView(btnToggleExtras)
+        extraBar.addView(btnBatterySaver)
+        extraBar.addView(btnFilterPreset)
+        extraBar.addView(btnBookmark)
+        extraBar.addView(btnExportHistory)
+        controlsOverlay.addView(extraBar)
+    }
+
+    private fun makeMiniSquircleButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        textSize = 11f
+        setTextColor(Color.WHITE)
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(dp(10f), dp(5f), dp(10f), dp(5f))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34f)).apply {
+            marginEnd = dp(6f)
+        }
+        setOnClickListener { onClick() }
+    }
+
+    private fun makeSquircleDrawable(active: Boolean, radiusDp: Float = 15f): GradientDrawable {
+        val radius = dp(radiusDp).toFloat()
+        val stroke = dp(1.2f)
+        return if (active) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#6648B874"),
+                    Color.parseColor("#CC14472B"),
+                    Color.parseColor("#E6081A10")
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setStroke(stroke, Color.parseColor("#B88CE8A9"))
+            }
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#66232926"),
+                    Color.parseColor("#880E1210")
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setStroke(stroke, Color.parseColor("#59D8E6DE"))
+            }
+        }
+    }
+
+    private fun applySquircleStyles() {
+        val extraButtons = listOf(btnBatterySaver, btnFilterPreset, btnBookmark, btnExportHistory)
+        extraButtons.forEach { it.background = makeSquircleDrawable(active = false) }
+
+        btnToggleExtras.background = makeSquircleDrawable(active = extraControlsVisible)
+        btnBatterySaver.background = makeSquircleDrawable(active = batterySaverEnabled)
+        btnFilterPreset.background = makeSquircleDrawable(active = activePresetIndex > 0)
+        btnBookmark.background = makeSquircleDrawable(active = getBookmarks(currentMediaId()).isNotEmpty())
+        btnExportHistory.background = makeSquircleDrawable(active = false)
+
+        val playerButtons = listOf(btnSpeed, btnCrop, btnRotate, btnPrev, btnNext, btnZoom, btnFullScale, btnFullscreenResize)
+        playerButtons.forEach { view ->
+            view.background = makeSquircleDrawable(active = false, radiusDp = 16f)
+        }
+        btnLock.background = makeSquircleDrawable(active = isLocked, radiusDp = 16f)
+        btnRepeat.background = makeSquircleDrawable(active = btnRepeat.isSelected, radiusDp = 16f)
+        btnPlayPause.background = makeSquircleDrawable(active = exoPlayer?.isPlaying == true, radiusDp = 18f)
+    }
+
+    private fun applyExtraControlsVisibility(animate: Boolean) {
+        val collapsible = listOf(btnBatterySaver, btnFilterPreset, btnBookmark, btnExportHistory)
+        val visible = extraControlsVisible
+        collapsible.forEach { btn ->
+            btn.animate().cancel()
+            if (visible) {
+                btn.visibility = View.VISIBLE
+                if (animate) {
+                    btn.alpha = 0f
+                    btn.translationX = -dp(14f).toFloat()
+                    btn.animate().alpha(1f).translationX(0f).setDuration(150L).start()
+                } else {
+                    btn.alpha = 1f
+                    btn.translationX = 0f
+                }
+            } else {
+                if (animate) {
+                    btn.animate().alpha(0f).translationX(-dp(14f).toFloat()).setDuration(120L)
+                        .withEndAction {
+                            btn.visibility = View.GONE
+                            btn.alpha = 1f
+                            btn.translationX = 0f
+                        }.start()
+                } else {
+                    btn.visibility = View.GONE
+                }
+            }
+        }
+        btnToggleExtras.text = if (visible) "<" else ">"
+    }
+
+    private fun startEngine(engine: EngineMode, startPositionMs: Long, playWhenReady: Boolean) {
+        activeEngine = engine
+        saveEngineMode(engine)
+        releaseAllEngines()
+
+        val activeUri = playlistUris.getOrNull(currentIndex)
+        tvTitle.text = intent?.getStringExtra("video_title")
+            ?: activeUri?.lastPathSegment
+            ?: "Zeno Player"
+
+        when (engine) {
+            EngineMode.MEDIA3 -> {
+                playerView.visibility = View.VISIBLE
+                systemVideoView?.visibility = View.GONE
+                buildMedia3Player(startPositionMs, playWhenReady)
+            }
+            EngineMode.SYSTEM_LIGHT -> {
+                playerView.visibility = View.GONE
+                val vv = systemVideoView ?: VideoView(this).also { created ->
+                    created.layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                    val pvIdx = playerRoot.indexOfChild(playerView).coerceAtLeast(0)
+                    playerRoot.addView(created, pvIdx)
+                    systemVideoView = created
+                }
+                vv.visibility = View.VISIBLE
+                if (activeUri != null) {
+                    vv.setVideoURI(activeUri)
+                    vv.setOnPreparedListener { mp ->
+                        if (startPositionMs > 0L) mp.seekTo(startPositionMs.toInt())
+                        seekBar.max = mp.duration.coerceAtLeast(0)
+                        tvTotalTime.text = formatTime(mp.duration.coerceAtLeast(0).toLong())
+                        if (playWhenReady) mp.start()
+                        applySquircleStyles()
+                    }
+                    vv.setOnCompletionListener {
+                        btnPlayPause.setImageResource(android.R.drawable.ic_media_play)
+                        setControlsVisible(true)
+                    }
+                }
+                progressHandler.removeCallbacks(progressRunnable)
+                progressHandler.post(progressRunnable)
+            }
+        }
+    }
+
+    private fun releaseAllEngines() {
+        progressHandler.removeCallbacks(progressRunnable)
+        exoPlayer?.release()
+        exoPlayer = null
+        systemVideoView?.stopPlayback()
+    }
+
+    private fun currentPositionMs(): Long = when (activeEngine) {
+        EngineMode.MEDIA3 -> exoPlayer?.currentPosition ?: 0L
+        EngineMode.SYSTEM_LIGHT -> systemVideoView?.currentPosition?.toLong() ?: 0L
+    }
+
+    private fun saveResumePosition(mediaId: String, engine: EngineMode, posMs: Long) {
+        extrasPrefs.edit()
+            .putLong("resume_${engine.name}_$mediaId", posMs.coerceAtLeast(0L))
+            .putString("last_media_id", mediaId)
+            .putLong("last_position_ms", posMs.coerceAtLeast(0L))
+            .apply()
+    }
+
+    private fun loadResumePosition(mediaId: String, engine: EngineMode): Long =
+        extrasPrefs.getLong("resume_${engine.name}_$mediaId", 0L)
+
+    private fun addBookmark(mediaId: String, posMs: Long, note: String) {
+        val set = extrasPrefs.getStringSet("bm_$mediaId", emptySet())?.toMutableSet() ?: mutableSetOf()
+        set.add("$posMs|${note.replace("|", " ")}")
+        extrasPrefs.edit().putStringSet("bm_$mediaId", set).apply()
+    }
+
+    private fun getBookmarks(mediaId: String): List<BookmarkEntry> {
+        val set = extrasPrefs.getStringSet("bm_$mediaId", emptySet()) ?: emptySet()
+        return set.mapNotNull { row ->
+            val parts = row.split("|", limit = 2)
+            val pos = parts.firstOrNull()?.toLongOrNull() ?: return@mapNotNull null
+            BookmarkEntry(pos, parts.getOrElse(1) { "" })
+        }.sortedBy { it.positionMs }
+    }
+
+    private fun showBookmarkDialog() {
+        val id = currentMediaId()
+        val pos = currentPositionMs()
+        val list = getBookmarks(id)
+        val input = EditText(this).apply { hint = "Note @ ${formatTime(pos)}" }
+        val summary = if (list.isEmpty()) "No bookmarks yet." else
+            list.joinToString("\n") { "${formatTime(it.positionMs)} — ${it.note}" }
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
+            addView(TextView(this@PlayerActivity).apply { text = summary })
+            addView(input)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Timestamp Bookmarks")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                addBookmark(id, pos, input.text.toString().trim())
+                applySquircleStyles()
+                showCenterFeedback("Bookmark Saved")
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showFilterPresetDialog() {
+        val names = filterPresets.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Filter Presets")
+            .setItems(names) { _, idx ->
+                activePresetIndex = idx
+                applyFilterPreset(idx, updateBrightness = !batterySaverEnabled)
+                applySquircleStyles()
+                showCenterFeedback(filterPresets[idx].name)
+            }
+            .show()
+    }
+
+    private fun applyFilterPreset(index: Int, updateBrightness: Boolean) {
+        val preset = filterPresets.getOrElse(index) { filterPresets.first() }
+        filterOverlay.setBackgroundColor(preset.tintColor)
+        if (updateBrightness && preset.brightness >= 0f) {
+            val attrs = window.attributes
+            attrs.screenBrightness = preset.brightness.coerceIn(0.15f, 1.0f)
+            window.attributes = attrs
+        }
+    }
+
+    private fun applyBatterySaverBrightness(enabled: Boolean) {
+        val attrs = window.attributes
+        if (enabled) {
+            if (!extrasPrefs.contains("prev_brightness")) {
+                val current = if (attrs.screenBrightness >= 0f) {
+                    attrs.screenBrightness
+                } else {
+                    val sys = runCatching {
+                        Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+                    }.getOrDefault(140)
+                    (sys / 255f).coerceIn(0.15f, 1.0f)
+                }
+                extrasPrefs.edit().putFloat("prev_brightness", current).apply()
+            }
+            attrs.screenBrightness = 0.22f
+        } else {
+            val prev = extrasPrefs.getFloat(
+                "prev_brightness",
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            )
+            attrs.screenBrightness = prev
+            extrasPrefs.edit().remove("prev_brightness").apply()
+        }
+        window.attributes = attrs
+    }
+
+    private fun exportHistoryReport() {
+        val mediaId = currentMediaId()
+        val pos = currentPositionMs()
+        saveResumePosition(mediaId, activeEngine, pos)
+
+        val dir = File(getExternalFilesDir(null) ?: filesDir, "exports").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val outFile = File(dir, "zeno_history_$stamp.txt")
+        val bookmarks = getBookmarks(mediaId)
+
+        val text = buildString {
+            appendLine("Zeno Player Export")
+            appendLine("Engine: ${activeEngine.name}")
+            appendLine("Media: $mediaId")
+            appendLine("Resume Position: ${formatTime(pos)} ($pos ms)")
+            appendLine("Battery Saver: $batterySaverEnabled")
+            appendLine("Filter Preset: ${filterPresets.getOrElse(activePresetIndex) { filterPresets.first() }.name}")
+            appendLine("Bookmarks:")
+            bookmarks.forEach { appendLine(" - ${formatTime(it.positionMs)} : ${it.note}") }
+        }
+        outFile.writeText(text)
+        Toast.makeText(this, "Exported: ${outFile.name}", Toast.LENGTH_LONG).show()
+    }
+
     private fun buildMediaItem(uri: Uri, subtitleUri: Uri?): MediaItem {
         val builder = MediaItem.Builder().setUri(uri)
         if (subtitleUri != null) {
@@ -217,7 +647,7 @@ class PlayerActivity : AppCompatActivity() {
         return builder.build()
     }
 
-    private fun buildPlayer(startPositionMs: Long, playWhenReady: Boolean) {
+    private fun buildMedia3Player(startPositionMs: Long, playWhenReady: Boolean) {
         progressHandler.removeCallbacks(progressRunnable)
         exoPlayer?.release()
 
@@ -241,10 +671,6 @@ class PlayerActivity : AppCompatActivity() {
         player.playbackParameters = PlaybackParameters(speeds[speedIndex])
 
         val activeUri = playlistUris.getOrNull(currentIndex)
-        tvTitle.text = intent?.getStringExtra("video_title")
-            ?: activeUri?.lastPathSegment
-            ?: "Zeno Player"
-
         if (activeUri != null) {
             player.setMediaItem(buildMediaItem(activeUri, externalSubtitleUri), startPositionMs)
             player.prepare()
@@ -257,6 +683,7 @@ class PlayerActivity : AppCompatActivity() {
                     if (isPlaying) android.R.drawable.ic_media_pause
                     else android.R.drawable.ic_media_play
                 )
+                applySquircleStyles()
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -280,20 +707,26 @@ class PlayerActivity : AppCompatActivity() {
         btnBack.setOnClickListener { finish() }
 
         btnHw.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
+            val pos = currentPositionMs()
+            val shouldPlay = exoPlayer?.playWhenReady ?: systemVideoView?.isPlaying ?: true
+            saveResumePosition(currentMediaId(), activeEngine, pos)
             useHardwareDecoder = true
             setDecoderBadge(isHw = true)
-            buildPlayer(player.currentPosition, player.playWhenReady)
-            showCenterFeedback("HW Decoder")
+            startEngine(EngineMode.MEDIA3, pos, shouldPlay)
+            applySquircleStyles()
+            showCenterFeedback("HW (Media3) Locked")
             scheduleHideControls()
         }
 
         btnSw.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
+            val pos = currentPositionMs()
+            val shouldPlay = exoPlayer?.playWhenReady ?: systemVideoView?.isPlaying ?: true
+            saveResumePosition(currentMediaId(), activeEngine, pos)
             useHardwareDecoder = false
             setDecoderBadge(isHw = false)
-            buildPlayer(player.currentPosition, player.playWhenReady)
-            showCenterFeedback("SW Decoder")
+            startEngine(EngineMode.SYSTEM_LIGHT, pos, shouldPlay)
+            applySquircleStyles()
+            showCenterFeedback("SW (System Light) Locked")
             scheduleHideControls()
         }
 
@@ -415,24 +848,27 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnPrev.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
-            if (playlistUris.size > 1 && player.currentPosition < 3_000L) {
+            saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
+            val player = exoPlayer
+            if (playlistUris.size > 1 && (player?.currentPosition ?: 0L) < 3_000L) {
                 currentIndex = if (currentIndex - 1 < 0) playlistUris.lastIndex else currentIndex - 1
                 externalSubtitleUri = null
-                buildPlayer(0L, true)
+                startEngine(activeEngine, 0L, true)
                 showCenterFeedback("Previous Video")
             } else {
-                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                player?.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
                 showCenterFeedback("-10s")
             }
+            applySquircleStyles()
             scheduleHideControls()
         }
 
         btnNext.setOnClickListener {
+            saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
             if (playlistUris.size > 1) {
                 currentIndex = (currentIndex + 1) % playlistUris.size
                 externalSubtitleUri = null
-                buildPlayer(0L, true)
+                startEngine(activeEngine, 0L, true)
                 showCenterFeedback("Next Video")
             } else {
                 val player = exoPlayer ?: return@setOnClickListener
@@ -440,20 +876,28 @@ class PlayerActivity : AppCompatActivity() {
                 player.seekTo((player.currentPosition + 10_000L).coerceAtMost(duration))
                 showCenterFeedback("+10s")
             }
+            applySquircleStyles()
             scheduleHideControls()
         }
 
         btnPlayPause.setOnClickListener {
-            val player = exoPlayer ?: return@setOnClickListener
-            if (player.isPlaying) {
-                player.pause()
-            } else {
-                if (player.playbackState == Player.STATE_ENDED) {
-                    player.seekTo(0L)
+            when (activeEngine) {
+                EngineMode.MEDIA3 -> {
+                    val player = exoPlayer ?: return@setOnClickListener
+                    if (player.isPlaying) {
+                        player.pause()
+                    } else {
+                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                        player.playWhenReady = true
+                        player.play()
+                    }
                 }
-                player.playWhenReady = true
-                player.play()
+                EngineMode.SYSTEM_LIGHT -> {
+                    val vv = systemVideoView ?: return@setOnClickListener
+                    if (vv.isPlaying) vv.pause() else vv.start()
+                }
             }
+            applySquircleStyles()
             scheduleHideControls()
         }
 
@@ -462,17 +906,13 @@ class PlayerActivity : AppCompatActivity() {
             val nextRepeat = player.repeatMode != Player.REPEAT_MODE_ONE
             btnRepeat.isSelected = nextRepeat
             player.repeatMode = if (nextRepeat) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            applySquircleStyles()
             showCenterFeedback(if (nextRepeat) "Repeat One" else "Repeat Off")
             scheduleHideControls()
         }
 
-        btnLock.setOnClickListener {
-            setLockedState(true)
-        }
-
-        btnUnlockFloating.setOnClickListener {
-            setLockedState(false)
-        }
+        btnLock.setOnClickListener { setLockedState(true) }
+        btnUnlockFloating.setOnClickListener { setLockedState(false) }
 
         btnZoom.setOnClickListener {
             currentScale = if (currentScale > 1.05f || currentScale < 0.95f) 1.0f else 1.5f
@@ -510,7 +950,11 @@ class PlayerActivity : AppCompatActivity() {
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = false
-                exoPlayer?.seekTo((seekBar?.progress ?: 0).toLong())
+                val target = (seekBar?.progress ?: 0).toLong()
+                when (activeEngine) {
+                    EngineMode.MEDIA3 -> exoPlayer?.seekTo(target)
+                    EngineMode.SYSTEM_LIGHT -> systemVideoView?.seekTo(target.toInt())
+                }
                 scheduleHideControls()
             }
         })
@@ -518,6 +962,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun setLockedState(locked: Boolean) {
         isLocked = locked
+        applySquircleStyles()
         if (locked) {
             setControlsVisible(false)
             showUnlockButtonTemporary()
@@ -646,7 +1091,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun applySurfaceScale(scale: Float) {
-        val target: View = playerView.videoSurfaceView ?: playerView
+        val target: View = when (activeEngine) {
+            EngineMode.MEDIA3 -> playerView.videoSurfaceView ?: playerView
+            EngineMode.SYSTEM_LIGHT -> systemVideoView ?: playerView
+        }
         target.scaleX = scale
         target.scaleY = scale
     }
@@ -695,12 +1143,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun updateProgress() {
-        val player = exoPlayer ?: return
-        if (!isSeeking) {
-            val pos = player.currentPosition.coerceAtLeast(0L)
-            seekBar.progress = pos.toInt()
-            tvCurrentTime.text = formatTime(pos)
-        }
+        if (isSeeking) return
+        val pos = currentPositionMs().coerceAtLeast(0L)
+        seekBar.progress = pos.toInt()
+        tvCurrentTime.text = formatTime(pos)
     }
 
     private fun formatTime(ms: Long): String {
@@ -719,13 +1165,21 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
+        exoPlayer?.pause()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         hideControlsHandler.removeCallbacks(hideControlsRunnable)
         progressHandler.removeCallbacks(progressRunnable)
         feedbackHandler.removeCallbacks(hideFeedbackRunnable)
         unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
-        exoPlayer?.release()
-        exoPlayer = null
+        releaseAllEngines()
+        systemVideoView = null
     }
+
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 }
