@@ -4,8 +4,11 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.text.LineBreaker
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +16,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.text.InputType
+import android.text.TextUtils
+import android.util.LruCache
+import android.util.Size
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -36,16 +42,22 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private data class VideoItem(
         val uri: Uri,
-        val title: String
+        val title: String,
+        val fileName: String,
+        val durationMs: Long
     )
 
     private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val thumbExecutor = Executors.newFixedThreadPool(3)
+    private val thumbCache = object : LruCache<String, Bitmap>(80) {}
 
     private var btnScan: Button? = null
     private var btnSettingsView: View? = null
@@ -112,6 +124,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
+        thumbExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -155,7 +168,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ).apply {
-                topMargin = dp(86f)
+                topMargin = dp(112f)
                 bottomMargin = dp(96f)
                 marginStart = dp(14f)
                 marginEnd = dp(14f)
@@ -178,16 +191,28 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(firstChild) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val topPad = (sysBars.top + dp(18f)).coerceAtLeast(dp(42f))
+            val topPad = (sysBars.top + dp(18f)).coerceAtLeast(dp(44f))
             v.setPadding(
                 baseLeft + sysBars.left,
                 topPad,
                 baseRight + sysBars.right,
                 baseBottom + sysBars.bottom
             )
+            syncFolderContainerTopMargin(topPad)
             insets
         }
         ViewCompat.requestApplyInsets(firstChild)
+    }
+
+    private fun syncFolderContainerTopMargin(topPad: Int) {
+        val container = findFolderContainer() ?: return
+        val target = (container.parent as? ScrollView) ?: container
+        val lp = target.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val minTop = topPad + dp(78f)
+        if (lp.topMargin < minTop) {
+            lp.topMargin = minTop
+            target.layoutParams = lp
+        }
     }
 
     private fun pinnedSet(): MutableSet<String> =
@@ -283,7 +308,8 @@ class MainActivity : AppCompatActivity() {
         btnScan?.apply {
             minWidth = 0
             minimumWidth = 0
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            maxLines = 1
+            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
             setOnClickListener {
                 ensureMediaPermissionAndScan()
                 Toast.makeText(this@MainActivity, "Scanning...", Toast.LENGTH_SHORT).show()
@@ -366,7 +392,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ).apply {
-                topMargin = dp(104f)
+                topMargin = dp(122f)
                 bottomMargin = dp(96f)
                 marginStart = dp(14f)
                 marginEnd = dp(14f)
@@ -473,13 +499,25 @@ class MainActivity : AppCompatActivity() {
             Color.parseColor("#F212472A"),
             Color.parseColor("#FA081B11")
         ) else intArrayOf(
-            Color.parseColor("#E616261E"),
-            Color.parseColor("#F50A130E")
+            Color.parseColor("#8C122219"),
+            Color.parseColor("#A608110C")
         )
     ).apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(14f).toFloat()
+        cornerRadius = dp(16f).toFloat()
         setStroke(dp(1.4f), if (active) Color.parseColor("#A8F0BE") else Color.parseColor("#6676E8A5"))
+    }
+
+    private fun makePlayButtonDrawable(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(
+            Color.parseColor("#CC2C9A5B"),
+            Color.parseColor("#E614522E")
+        )
+    ).apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(18f).toFloat()
+        setStroke(dp(1.2f), Color.parseColor("#8CF0A8"))
     }
 
     private fun makeSettingsCardDrawable(): GradientDrawable = GradientDrawable(
@@ -774,7 +812,8 @@ class MainActivity : AppCompatActivity() {
             MediaStore.Video.Media._ID,
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Video.Media.DISPLAY_NAME,
-            MediaStore.Video.Media.TITLE
+            MediaStore.Video.Media.TITLE,
+            MediaStore.Video.Media.DURATION
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) proj.add(MediaStore.Video.Media.RELATIVE_PATH)
         @Suppress("DEPRECATION") proj.add(MediaStore.Video.Media.DATA)
@@ -791,20 +830,31 @@ class MainActivity : AppCompatActivity() {
                 val bCol = c.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                 val dCol = c.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
                 val tCol = c.getColumnIndex(MediaStore.Video.Media.TITLE)
+                val durCol = c.getColumnIndex(MediaStore.Video.Media.DURATION)
                 val rCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH) else -1
                 @Suppress("DEPRECATION") val pCol = c.getColumnIndex(MediaStore.Video.Media.DATA)
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
+                    val relPath = if (rCol >= 0) c.getString(rCol) else null
+                    val dataPath = if (pCol >= 0) c.getString(pCol) else null
                     val folder = resolveFolderName(
                         if (bCol >= 0) c.getString(bCol) else null,
-                        if (rCol >= 0) c.getString(rCol) else null,
-                        if (pCol >= 0) c.getString(pCol) else null
+                        relPath,
+                        dataPath
                     )
-                    val title = (if (tCol >= 0) c.getString(tCol) else null)?.takeIf { it.isNotBlank() }
-                        ?: (if (dCol >= 0) c.getString(dCol) else null)?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                    val rawDisplay = (if (dCol >= 0) c.getString(dCol) else null)?.trim()?.takeIf { it.isNotBlank() }
+                    val rawTitle = (if (tCol >= 0) c.getString(tCol) else null)?.trim()?.takeIf { it.isNotBlank() }
+                    val pathFileName = dataPath?.let { File(it).name }?.trim()?.takeIf { it.isNotBlank() }
+                    val fileName = rawDisplay
+                        ?: pathFileName
+                        ?: rawTitle?.let { if (it.contains('.')) it else "$it.mp4" }
+                        ?: "Video_$id.mp4"
+                    val title = rawTitle
+                        ?: fileName.substringBeforeLast('.').takeIf { it.isNotBlank() }
                         ?: "Video $id"
+                    val durationMs = if (durCol >= 0) c.getLong(durCol).coerceAtLeast(0L) else 0L
                     val uri = Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString())
-                    map.getOrPut(folder) { mutableListOf() }.add(VideoItem(uri, title))
+                    map.getOrPut(folder) { mutableListOf() }.add(VideoItem(uri, title, fileName, durationMs))
                 }
             }
         }
@@ -881,6 +931,70 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun formatDuration(ms: Long): String {
+        if (ms <= 0L) return "00:00"
+        val totalSec = ms / 1000L
+        val hours = totalSec / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return if (hours > 0L) {
+            String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
+    }
+
+    private fun loadVideoThumbnailAsync(video: VideoItem, target: ImageView, durationView: TextView) {
+        val key = video.uri.toString()
+        thumbCache.get(key)?.let {
+            target.setImageBitmap(it)
+            if (video.durationMs > 0L) durationView.text = formatDuration(video.durationMs)
+            return
+        }
+        target.tag = key
+        thumbExecutor.execute {
+            var bmp: Bitmap? = null
+            var resolvedDuration = video.durationMs
+            runCatching {
+                bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    contentResolver.loadThumbnail(video.uri, Size(dp(180f), dp(112f)), null)
+                } else {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(this@MainActivity, video.uri)
+                        if (resolvedDuration <= 0L) {
+                            resolvedDuration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                ?.toLongOrNull() ?: 0L
+                        }
+                        retriever.frameAtTime
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
+            }
+            if (resolvedDuration <= 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(this@MainActivity, video.uri)
+                        resolvedDuration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull() ?: 0L
+                    } finally {
+                        runCatching { retriever.release() }
+                    }
+                }
+            }
+            val finalBmp = bmp
+            if (finalBmp != null) thumbCache.put(key, finalBmp)
+            mainHandler.post {
+                if (target.tag == key) {
+                    if (finalBmp != null) target.setImageBitmap(finalBmp)
+                    if (resolvedDuration > 0L) durationView.text = formatDuration(resolvedDuration)
+                }
+            }
+        }
+    }
+
     private fun openFolderFullScreen(folder: String, videos: List<VideoItem>) {
         if (videos.isEmpty()) return
         val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
@@ -891,68 +1005,31 @@ class MainActivity : AppCompatActivity() {
         val screen = LinearLayout(this).apply {
             tag = "zeno_fullscreen_folder"
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#06100B"))
+            setBackgroundColor(Color.parseColor("#B306100B"))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
-            setPadding(dp(14f), dp(42f), dp(14f), dp(18f))
+            setPadding(dp(14f), dp(112f), dp(14f), dp(20f))
             isClickable = true
             isFocusable = true
         }
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(12f) }
-        }
-
-        val backBtn = Button(this).apply {
-            text = "←"
-            textSize = 18f
+        val folderPill = Button(this).apply {
+            text = "←  ${folder.uppercase(Locale.US)} (${videos.size})"
+            textSize = 14f
             setTextColor(Color.WHITE)
-            background = makeSquircleDrawable(active = false)
+            background = makePlayButtonDrawable()
             minWidth = 0
             minimumWidth = 0
-            setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
+            setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14f) }
             setOnClickListener { closeFolderFullScreen() }
         }
-
-        val titleBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(12f)
-            }
-        }
-        titleBox.addView(TextView(this).apply {
-            text = folder
-            textSize = 20f
-            setTextColor(Color.WHITE)
-        })
-        titleBox.addView(TextView(this).apply {
-            text = "${videos.size} ${if (videos.size == 1) "video" else "videos"}"
-            textSize = 12f
-            setTextColor(Color.parseColor("#9BC4AD"))
-        })
-
-        val playAllBtn = Button(this).apply {
-            text = "PLAY ALL"
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            background = makeSquircleDrawable(active = true)
-            minWidth = 0
-            minimumWidth = 0
-            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-            setOnClickListener { openFolderInPlayer(folder, videos, 0) }
-        }
-
-        topBar.addView(backBtn)
-        topBar.addView(titleBox)
-        topBar.addView(playAllBtn)
-        screen.addView(topBar)
+        screen.addView(folderPill)
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -967,33 +1044,98 @@ class MainActivity : AppCompatActivity() {
 
         videos.forEachIndexed { idx, video ->
             val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12f), dp(12f), dp(14f), dp(12f))
                 background = makeSquircleDrawable(active = false)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(10f) }
+                ).apply { bottomMargin = dp(12f) }
                 setOnClickListener { openFolderInPlayer(folder, videos, idx) }
             }
-            card.addView(TextView(this).apply {
-                text = "${idx + 1}. ${video.title}"
-                textSize = 16f
+
+            val thumbFrame = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(106f), dp(66f))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#13261C"))
+                    cornerRadius = dp(10f).toFloat()
+                    setStroke(dp(1f), Color.parseColor("#4476E8A5"))
+                }
+                clipToOutline = true
+            }
+            val thumbView = ImageView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(Color.parseColor("#102218"))
+            }
+            val durationBadge = TextView(this).apply {
+                text = formatDuration(video.durationMs)
+                textSize = 11f
                 setTextColor(Color.WHITE)
-            })
-            card.addView(TextView(this).apply {
-                text = "Tap to play"
+                setPadding(dp(6f), dp(2f), dp(6f), dp(2f))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#CC000000"))
+                    cornerRadius = dp(6f).toFloat()
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    gravity = Gravity.BOTTOM or Gravity.END
+                    setMargins(0, 0, dp(4f), dp(4f))
+                }
+            }
+            thumbFrame.addView(thumbView)
+            thumbFrame.addView(durationBadge)
+
+            val titleTv = TextView(this).apply {
+                text = video.fileName
+                textSize = 13.5f
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginStart = dp(12f)
+                    marginEnd = dp(10f)
+                }
+            }
+
+            val playBtn = Button(this).apply {
+                text = "PLAY"
                 textSize = 12f
-                setTextColor(Color.parseColor("#9BC4AD"))
-                setPadding(0, dp(3f), 0, 0)
-            })
+                setTextColor(Color.WHITE)
+                background = makePlayButtonDrawable()
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+                setOnClickListener { openFolderInPlayer(folder, videos, idx) }
+            }
+
+            card.addView(thumbFrame)
+            card.addView(titleTv)
+            card.addView(playBtn)
             listBox.addView(card)
+
+            loadVideoThumbnailAsync(video, thumbView, durationBadge)
         }
 
         scroll.addView(listBox)
         screen.addView(scroll)
 
         root.addView(screen)
+        window?.decorView?.findViewWithTag<View>("zeno_floating_actions")?.let { floating ->
+            root.bringChildToFront(floating)
+        }
         screen.bringToFront()
         fullScreenFolderView = screen
     }
