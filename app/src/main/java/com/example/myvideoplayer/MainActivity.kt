@@ -1,920 +1,845 @@
 package com.kaveenthsara.zenoplayer
 
 import android.Manifest
-import android.app.Activity
-import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.ColorFilter
-import android.graphics.LinearGradient
-import android.graphics.Outline
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.Shader
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.MediaStore
-import android.provider.Settings
-import android.text.TextUtils
-import android.util.Size
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
-import android.widget.FrameLayout
+import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.appcompat.widget.SwitchCompat
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import androidx.core.os.LocaleListCompat
 import java.io.File
-import java.util.Locale
-import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
     private data class VideoItem(
         val uri: Uri,
-        val title: String,
-        val folderName: String,
-        val durationMs: Long,
-        val dateAddedSec: Long
+        val title: String
     )
 
-    private data class FolderGroup(
-        val name: String,
-        val path: String,
-        val videos: List<VideoItem>
-    )
+    private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
 
-    private enum class ViewMode {
-        FOLDERS,
-        VIDEOS
-    }
-
-    private lateinit var rvFolders: RecyclerView
-    private lateinit var tvStatus: TextView
-    private lateinit var btnBack: Button
     private var btnScan: Button? = null
-    private var isRequestingPermission = false
-    private var isSwappingList = false
+    private var btnSettingsView: View? = null
+    private var btnBatteryView: View? = null
+    private var pinActionBar: LinearLayout? = null
 
-    private var currentMode = ViewMode.FOLDERS
-    private var currentFolder: FolderGroup? = null
+    private var cachedFolders: Map<String, List<VideoItem>> = emptyMap()
+    private val selectedFolders = LinkedHashSet<String>()
+    private var selectionMode = false
 
-    private val folders = mutableListOf<FolderGroup>()
-    private val videosInFolder = mutableListOf<VideoItem>()
+    private var isUnlockedThisSession = false
+    private var isPromptShowing = false
+    private var isLanguageDialogShowing = false
+    private var isDismissingSettings = false
 
-    private val thumbExecutor = Executors.newFixedThreadPool(2)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val thumbCache = object : LinkedHashMap<Uri, Bitmap>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Bitmap>?): Boolean {
-            val shouldRemove = size > 80
-            if (shouldRemove) {
-                eldest?.value?.let { bmp ->
-                    if (!bmp.isRecycled) bmp.recycle()
-                }
-            }
-            return shouldRemove
+    private val permissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            loadVideoFolders()
         }
-    }
-
-    private val folderAdapter = FolderAdapter(folders) { folder ->
-        openFolder(folder, animate = true)
-    }
-
-    private val videoAdapter = VideoAdapter(videosInFolder) { video ->
-        playVideo(video)
-    }
-
-    private val videoPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { grants ->
-        isRequestingPermission = false
-        val granted = grants.values.any { it }
-        if (granted) {
-            loadVideos()
-        } else {
-            showStatus("Videos පෙන්නන්න permission ඕනේ — SCAN tap කරලා Allow කරන්න")
-            openAppSettings()
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        applySavedLanguage(recreateIfNeeded = false)
         super.onCreate(savedInstanceState)
-
-        // Edge-to-edge enable කරලා system bars insets වලට padding දෙනවා
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
 
-        val rootView = findViewById<View>(android.R.id.content)
-        val container = findViewById<LinearLayout>(R.id.contentContainer)
-        applySystemBarInsets(rootView, container)
+        bindHeaderButtons()
+        setupPinActionBar()
+        applyHeaderButtonStyles()
 
-        rvFolders = findViewById(R.id.rvFolders)
-        btnScan = findViewById(R.id.btnScan)
-
-        btnBack = Button(this).apply {
-            text = "← Folders"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            background = makePillButtonDrawable()
-            setPadding(dp(16f), dp(6f), dp(16f), dp(6f))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(38f)
-            ).apply {
-                bottomMargin = dp(12f)
-            }
-            visibility = View.GONE
-            setOnClickListener { showFoldersMode(animate = true) }
+        if (!extrasPrefs.getBoolean("language_selected", false)) {
+            showFirstLaunchLanguageDialog()
+        } else {
+            ensureMediaPermissionAndScan()
         }
-        container.addView(btnBack, 1)
-
-        tvStatus = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(48f)
-            }
-            gravity = Gravity.CENTER
-            textSize = 15f
-            setTextColor(Color.parseColor("#E0F2E9"))
-            visibility = View.GONE
-        }
-        container.addView(tvStatus)
-
-        rvFolders.layoutManager = LinearLayoutManager(this)
-        rvFolders.adapter = folderAdapter
-
-        btnScan?.setOnClickListener {
-            if (hasVideoPermission()) {
-                loadVideos()
-                Toast.makeText(this, "Scanning videos...", Toast.LENGTH_SHORT).show()
-            } else {
-                requestVideoPermissions()
-            }
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (currentMode == ViewMode.VIDEOS) {
-                    showFoldersMode(animate = true)
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-
-        ensureVideoPermissionAndLoad()
-    }
-
-    private fun applySystemBarInsets(rootView: View, container: LinearLayout) {
-        val baseLeft = container.paddingLeft
-        val baseTop = container.paddingTop
-        val baseRight = container.paddingRight
-        val baseBottom = container.paddingBottom
-
-        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            container.setPadding(
-                baseLeft + bars.left,
-                baseTop + bars.top,
-                baseRight + bars.right,
-                baseBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(rootView)
     }
 
     override fun onResume() {
         super.onResume()
-        if (hasVideoPermission()) {
-            loadVideos()
-        } else if (!isRequestingPermission) {
-            showStatus("Videos පෙන්නන්න permission ඕනේ — SCAN tap කරන්න")
+        applyHeaderButtonStyles()
+        if (extrasPrefs.getBoolean("language_selected", false)) {
+            enforceAppLockIfNeeded()
         }
     }
 
-    override fun onDestroy() {
-        rvFolders.animate().cancel()
-        btnBack.animate().cancel()
-        mainHandler.removeCallbacksAndMessages(null)
-        thumbExecutor.shutdownNow()
-        synchronized(thumbCache) {
-            thumbCache.values.forEach { bmp ->
-                if (!bmp.isRecycled) bmp.recycle()
+    private fun pinnedSet(): MutableSet<String> =
+        extrasPrefs.getStringSet("pinned_folders", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    private fun savePinnedSet(set: Set<String>) {
+        extrasPrefs.edit().putStringSet("pinned_folders", set.toSet()).apply()
+    }
+
+    private fun applySavedLanguage(recreateIfNeeded: Boolean) {
+        val tag = extrasPrefs.getString("app_language", "system") ?: "system"
+        val locales = when (tag) {
+            "en" -> LocaleListCompat.forLanguageTags("en")
+            "si" -> LocaleListCompat.forLanguageTags("si")
+            else -> LocaleListCompat.getEmptyLocaleList()
+        }
+        val current = AppCompatDelegate.getApplicationLocales()
+        if (current.toLanguageTags() != locales.toLanguageTags()) {
+            AppCompatDelegate.setApplicationLocales(locales)
+            if (recreateIfNeeded) recreate()
+        }
+    }
+
+    private fun showFirstLaunchLanguageDialog() {
+        if (isLanguageDialogShowing || isFinishing) return
+        isLanguageDialogShowing = true
+
+        val tags = arrayOf("en", "si", "system")
+        val labels = arrayOf("English", "සිංහල (Sinhala)", "System Default")
+        var selectedIdx = 0
+
+        AlertDialog.Builder(this)
+            .setTitle("Choose Language / භාෂාව තෝරන්න")
+            .setCancelable(false)
+            .setSingleChoiceItems(labels, selectedIdx) { _, which -> selectedIdx = which }
+            .setPositiveButton("Continue") { dialog, _ ->
+                val chosenTag = tags[selectedIdx]
+                extrasPrefs.edit()
+                    .putString("app_language", chosenTag)
+                    .putBoolean("language_selected", true)
+                    .apply()
+                isLanguageDialogShowing = false
+                dialog.dismiss()
+                applySavedLanguage(recreateIfNeeded = true)
+                ensureMediaPermissionAndScan()
             }
-            thumbCache.clear()
-        }
-        super.onDestroy()
+            .show()
     }
 
-    private fun requiredVideoPermissions(): Array<String> {
-        return when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> arrayOf(
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-            )
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
-                Manifest.permission.READ_MEDIA_VIDEO
-            )
-            else -> arrayOf(
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            )
-        }
-    }
-
-    private fun hasVideoPermission(): Boolean {
-        return requiredVideoPermissions().any { perm ->
-            ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    private fun requestVideoPermissions() {
-        isRequestingPermission = true
-        videoPermissionLauncher.launch(requiredVideoPermissions())
-    }
-
-    private fun ensureVideoPermissionAndLoad() {
-        if (hasVideoPermission()) {
-            loadVideos()
-        } else {
-            showStatus("Videos පෙන්නන්න permission ඕනේ — SCAN tap කරන්න")
-            requestVideoPermissions()
-        }
-    }
-
-    private fun openAppSettings() {
-        try {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun loadVideos() {
-        val projection = arrayOf(
-            MediaStore.Video.Media._ID,
-            MediaStore.Video.Media.DISPLAY_NAME,
-            MediaStore.Video.Media.DURATION,
-            MediaStore.Video.Media.DATE_ADDED,
-            MediaStore.Video.Media.DATA
-        )
-
-        val grouped = linkedMapOf<String, MutableList<VideoItem>>()
-        val seenUris = HashSet<Uri>()
-
-        val collections = buildList {
-            add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                add(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+    private fun bindHeaderButtons() {
+        val resIdScan = resources.getIdentifier("btnScan", "id", packageName)
+        if (resIdScan != 0) {
+            btnScan = findViewById(resIdScan)
+            btnScan?.setOnClickListener {
+                loadVideoFolders()
+                Toast.makeText(this, "Scanning videos...", Toast.LENGTH_SHORT).show()
             }
         }
 
-        for (collection in collections) {
-            try {
-                contentResolver.query(
-                    collection,
-                    projection,
-                    null,
-                    null,
-                    "${MediaStore.Video.Media.DATE_ADDED} DESC"
-                )?.use { cursor ->
-                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
-                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
-                    val durCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
-                    val dateIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATE_ADDED)
-                    val dataIdx = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+        val resIdSettings = resources.getIdentifier("btnSettings", "id", packageName)
+        val resIdBattery = resources.getIdentifier("btnBatterySaver", "id", packageName)
 
-                    while (cursor.moveToNext()) {
-                        val id = cursor.getLong(idCol)
-                        val uri = ContentUris.withAppendedId(collection, id)
-                        if (!seenUris.add(uri)) continue
-
-                        val title = cursor.getString(nameCol) ?: "Video"
-                        val duration = cursor.getLong(durCol)
-                        val dateAdded = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
-                        val rawPath = if (dataIdx >= 0) cursor.getString(dataIdx) else null
-                        val parentFile = rawPath?.let { File(it).parentFile }
-                        val folderPath = parentFile?.absolutePath ?: "Videos"
-                        val folderName = parentFile?.name?.takeIf { it.isNotBlank() } ?: "Videos"
-
-                        grouped.getOrPut(folderPath) { mutableListOf() }
-                            .add(VideoItem(uri, title, folderName, duration, dateAdded))
-                    }
-                }
-            } catch (_: Exception) {
+        if (resIdSettings != 0 && resIdBattery != 0) {
+            btnSettingsView = findViewById<View>(resIdSettings)?.apply {
+                setOnClickListener { showZenoSettingsDialog() }
             }
-        }
-
-        val result = grouped.map { (path, list) ->
-            FolderGroup(
-                name = list.firstOrNull()?.folderName ?: "Videos",
-                path = path,
-                videos = list
-            )
-        }
-
-        folders.clear()
-        folders.addAll(result)
-        folderAdapter.notifyDataSetChanged()
-
-        val totalVideos = result.sumOf { it.videos.size }
-        if (totalVideos == 0) {
-            showStatus("Videos හමු වුණේ නැහැ")
+            btnBatteryView = findViewById<View>(resIdBattery)?.apply {
+                setOnClickListener { toggleBatterySaver() }
+            }
             return
         }
 
-        if (currentMode == ViewMode.VIDEOS && currentFolder != null) {
-            val updated = result.firstOrNull { it.path == currentFolder?.path }
-            if (updated != null) {
-                openFolder(updated, animate = false)
-                return
-            }
+        val scan = btnScan ?: return
+        val parent = scan.parent as? ViewGroup ?: return
+
+        val settingsBtn = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_preferences)
+            setColorFilter(Color.parseColor("#8CE8A9"))
+            contentDescription = "Settings"
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
+            setOnClickListener { showZenoSettingsDialog() }
         }
-        showFoldersMode(animate = false)
+
+        val batteryBtn = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_lock_idle_charging)
+            setColorFilter(Color.parseColor("#8CE8A9"))
+            contentDescription = "Battery Saver"
+            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
+            setOnClickListener { toggleBatterySaver() }
+        }
+
+        val scanIndex = parent.indexOfChild(scan).coerceAtLeast(0)
+        parent.addView(batteryBtn, scanIndex)
+        parent.addView(settingsBtn, scanIndex)
+
+        btnBatteryView = batteryBtn
+        btnSettingsView = settingsBtn
     }
 
-    private fun loadThumbnailInto(imageView: ImageView, uri: Uri) {
-        val cached = synchronized(thumbCache) { thumbCache[uri] }
-        if (cached != null && !cached.isRecycled) {
-            imageView.tag = uri
-            imageView.setImageBitmap(cached)
+    private fun setupPinActionBar() {
+        val containerId = resources.getIdentifier("folderContainer", "id", packageName)
+        val container = if (containerId != 0) findViewById<LinearLayout>(containerId) else null ?: return
+        val parent = container.parent as? ViewGroup ?: return
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = makeSquircleDrawable(active = true)
+            setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10f) }
+        }
+
+        val tvCount = TextView(this).apply {
+            tag = "pin_count"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val btnPin = Button(this).apply {
+            text = "Pin"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = makeSquircleDrawable(active = true)
+            setOnClickListener {
+                val pinned = pinnedSet()
+                val allSelectedAlreadyPinned = selectedFolders.isNotEmpty() && pinned.containsAll(selectedFolders)
+                if (allSelectedAlreadyPinned) pinned.removeAll(selectedFolders) else pinned.addAll(selectedFolders)
+                savePinnedSet(pinned)
+                exitSelectionMode()
+                renderFolders()
+            }
+        }
+
+        val btnCancel = Button(this).apply {
+            text = "✕"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = makeSquircleDrawable(active = false)
+            layoutParams = LinearLayout.LayoutParams(dp(44f), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8f)
+            }
+            setOnClickListener {
+                exitSelectionMode()
+                renderFolders()
+            }
+        }
+
+        bar.addView(tvCount)
+        bar.addView(btnPin)
+        bar.addView(btnCancel)
+
+        val idx = parent.indexOfChild(container).coerceAtLeast(0)
+        parent.addView(bar, idx)
+        pinActionBar = bar
+    }
+
+    private fun enterSelectionMode(initialFolder: String) {
+        selectionMode = true
+        selectedFolders.clear()
+        selectedFolders.add(initialFolder)
+        updatePinActionBar()
+        renderFolders()
+    }
+
+    private fun exitSelectionMode() {
+        selectionMode = false
+        selectedFolders.clear()
+        pinActionBar?.visibility = View.GONE
+    }
+
+    private fun updatePinActionBar() {
+        val bar = pinActionBar ?: return
+        if (!selectionMode || selectedFolders.isEmpty()) {
+            bar.visibility = View.GONE
             return
         }
-
-        imageView.tag = uri
-        imageView.setImageDrawable(makeTransparentPlayDrawable())
-
-        thumbExecutor.execute {
-            if (thumbExecutor.isShutdown) return@execute
-            val bmp: Bitmap? = try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    contentResolver.loadThumbnail(uri, Size(dp(112f), dp(76f)), null)
-                } else {
-                    val id = ContentUris.parseId(uri)
-                    @Suppress("DEPRECATION")
-                    MediaStore.Video.Thumbnails.getThumbnail(
-                        contentResolver,
-                        id,
-                        MediaStore.Video.Thumbnails.MINI_KIND,
-                        null
-                    )
-                }
-            } catch (_: Exception) {
-                null
-            }
-
-            if (bmp != null && !bmp.isRecycled) {
-                synchronized(thumbCache) {
-                    thumbCache[uri] = bmp
-                }
-                mainHandler.post {
-                    if (!isFinishing && !isDestroyed && imageView.tag == uri) {
-                        imageView.setImageBitmap(bmp)
-                    }
-                }
-            }
-        }
+        bar.visibility = View.VISIBLE
+        bar.findViewWithTag<TextView>("pin_count")?.text = "${selectedFolders.size} selected"
+        val btnPin = bar.getChildAt(1) as? Button
+        val pinned = pinnedSet()
+        btnPin?.text = if (pinned.containsAll(selectedFolders)) "Unpin" else "Pin"
     }
 
-    private fun isNewVideo(dateAddedSec: Long): Boolean {
-        if (dateAddedSec <= 0L) return false
-        val nowSec = System.currentTimeMillis() / 1000L
-        return (nowSec - dateAddedSec) <= (3L * 24L * 3600L)
-    }
-
-    private fun animateListSwap(direction: Int, swapAction: () -> Unit) {
-        if (isSwappingList) {
-            rvFolders.animate().cancel()
-            rvFolders.alpha = 1f
-            rvFolders.translationX = 0f
-            swapAction()
-            isSwappingList = false
-            return
-        }
-
-        isSwappingList = true
-        val slideOffset = dp(36f).toFloat() * direction
-        rvFolders.animate().cancel()
-        rvFolders.animate()
-            .alpha(0f)
-            .translationX(-slideOffset * 0.5f)
-            .setDuration(110L)
-            .withEndAction {
-                swapAction()
-                rvFolders.alpha = 0f
-                rvFolders.translationX = slideOffset
-                rvFolders.animate()
-                    .alpha(1f)
-                    .translationX(0f)
-                    .setDuration(190L)
-                    .withEndAction {
-                        isSwappingList = false
-                    }
-                    .start()
-            }
-            .start()
-    }
-
-    private fun showFoldersMode(animate: Boolean = false) {
-        val wasVideos = currentMode == ViewMode.VIDEOS
-        currentMode = ViewMode.FOLDERS
-        currentFolder = null
-        tvStatus.visibility = View.GONE
-        rvFolders.visibility = View.VISIBLE
-
-        val swap = {
-            btnBack.animate().cancel()
-            btnBack.visibility = View.GONE
-            rvFolders.adapter = folderAdapter
-            folderAdapter.notifyDataSetChanged()
-        }
-
-        if (animate && wasVideos) {
-            animateListSwap(direction = -1, swapAction = swap)
-        } else {
-            rvFolders.alpha = 1f
-            rvFolders.translationX = 0f
-            swap()
-        }
-    }
-
-    private fun openFolder(folder: FolderGroup, animate: Boolean = true) {
-        val wasFolders = currentMode == ViewMode.FOLDERS
-        currentMode = ViewMode.VIDEOS
-        currentFolder = folder
-        tvStatus.visibility = View.GONE
-        rvFolders.visibility = View.VISIBLE
-
-        val swap = {
-            btnBack.text = "← ${folder.name} (${folder.videos.size})"
-            btnBack.animate().cancel()
-            btnBack.alpha = 0f
-            btnBack.translationX = -dp(18f).toFloat()
-            btnBack.visibility = View.VISIBLE
-            btnBack.animate().alpha(1f).translationX(0f).setDuration(180L).start()
-
-            videosInFolder.clear()
-            videosInFolder.addAll(folder.videos)
-            rvFolders.adapter = videoAdapter
-            videoAdapter.notifyDataSetChanged()
-        }
-
-        if (animate && wasFolders) {
-            animateListSwap(direction = 1, swapAction = swap)
-        } else {
-            rvFolders.alpha = 1f
-            rvFolders.translationX = 0f
-            swap()
-        }
-    }
-
-    private fun showStatus(message: String) {
-        btnBack.visibility = View.GONE
-        tvStatus.text = message
-        tvStatus.visibility = View.VISIBLE
-        rvFolders.visibility = View.GONE
-    }
-
-    private fun playVideo(video: VideoItem) {
-        val list = videosInFolder.ifEmpty { listOf(video) }
-        val index = list.indexOfFirst { it.uri == video.uri }.coerceAtLeast(0)
-        val uriStrings = ArrayList(list.map { it.uri.toString() })
-
-        val intent = Intent(this, PlayerActivity::class.java).apply {
-            data = video.uri
-            putExtra("video_title", video.title)
-            putStringArrayListExtra("playlist_uris", uriStrings)
-            putExtra("video_index", index)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        startActivity(intent)
-        applyOpenTransition()
-    }
-
-    private fun applyOpenTransition() {
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                overrideActivityTransition(
-                    Activity.OVERRIDE_TRANSITION_OPEN,
-                    android.R.anim.fade_in,
-                    android.R.anim.fade_out
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun makeGlassCardDrawable(): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(18f).toFloat()
-            setColor(Color.parseColor("#5506120B"))
-            setStroke(dp(1.2f), Color.parseColor("#8846A85E"))
-        }
-    }
-
-    private fun makePillButtonDrawable(): GradientDrawable {
-        return GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(
-                Color.parseColor("#1D6F3A"),
-                Color.parseColor("#2E9D52")
-            )
-        ).apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(20f).toFloat()
-            setStroke(dp(1.5f), Color.parseColor("#AA8CE89E"))
-        }
-    }
-
-    private fun makeNewBadgeDrawable(): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(4f).toFloat()
-            setColor(Color.parseColor("#E53935"))
-        }
-    }
-
-    private fun makeDurationBadgeDrawable(): GradientDrawable {
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(4f).toFloat()
-            setColor(Color.parseColor("#B3000000"))
-        }
-    }
-
-    private fun makeMxFolderDrawable(): Drawable = object : Drawable() {
-        private val backPath = Path()
-        private val frontPath = Path()
-        private val backPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#5245B56A")
-        }
-        private val frontPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-        }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.3f).toFloat()
-            color = Color.parseColor("#A8A6F2BC")
-        }
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            val w = b.width().toFloat()
-            val h = b.height().toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            val left = b.left + w * 0.08f
-            val right = b.right - w * 0.08f
-            val top = b.top + h * 0.16f
-            val bottom = b.bottom - h * 0.14f
-            val r = dp(6f).toFloat()
-
-            val backTop = top + h * 0.04f
-            val tabW = (right - left) * 0.42f
-            val tabH = dp(7f).toFloat()
-
-            backPath.reset()
-            backPath.moveTo(left, backTop + r)
-            backPath.quadTo(left, backTop, left + r, backTop)
-            backPath.lineTo(left + tabW - r, backTop)
-            backPath.quadTo(left + tabW, backTop, left + tabW + r * 0.8f, backTop + tabH)
-            backPath.lineTo(right - r, backTop + tabH)
-            backPath.quadTo(right, backTop + tabH, right, backTop + tabH + r)
-            backPath.lineTo(right, bottom - r)
-            backPath.quadTo(right, bottom, right - r, bottom)
-            backPath.lineTo(left + r, bottom)
-            backPath.quadTo(left, bottom, left, bottom - r)
-            backPath.close()
-            canvas.drawPath(backPath, backPaint)
-
-            val frontTop = top + h * 0.16f
-            frontPath.reset()
-            frontPath.moveTo(left, frontTop + r)
-            frontPath.quadTo(left, frontTop, left + r, frontTop)
-            frontPath.lineTo(right - r, frontTop)
-            frontPath.quadTo(right, frontTop, right, frontTop + r)
-            frontPath.lineTo(right, bottom - r)
-            frontPath.quadTo(right, bottom, right - r, bottom)
-            frontPath.lineTo(left + r, bottom)
-            frontPath.quadTo(left, bottom, left, bottom - r)
-            frontPath.close()
-
-            frontPaint.shader = LinearGradient(
-                0f, frontTop, 0f, bottom,
+    private fun makeSquircleDrawable(active: Boolean): GradientDrawable {
+        val radius = dp(14f).toFloat()
+        val stroke = dp(1.4f)
+        return if (active) {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.parseColor("#886BE08F"),
-                    Color.parseColor("#662E9D52"),
-                    Color.parseColor("#4D185E30")
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
-
-            canvas.drawPath(frontPath, frontPaint)
-            canvas.drawPath(backPath, strokePaint)
-            canvas.drawPath(frontPath, strokePaint)
-        }
-
-        override fun setAlpha(alpha: Int) {
-            backPaint.alpha = alpha
-            frontPaint.alpha = alpha
-            strokePaint.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            backPaint.colorFilter = colorFilter
-            frontPaint.colorFilter = colorFilter
-            strokePaint.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
-    private fun makeTransparentPlayDrawable(): Drawable = object : Drawable() {
-        private val tri = Path()
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.parseColor("#8866E08F")
-        }
-        private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1.6f).toFloat()
-            color = Color.parseColor("#D0C8F7D6")
-        }
-
-        override fun draw(canvas: Canvas) {
-            val b = bounds
-            val cx = b.exactCenterX()
-            val cy = b.exactCenterY()
-            val r = minOf(b.width(), b.height()) * 0.34f
-
-            tri.reset()
-            tri.moveTo(cx - r * 0.65f, cy - r)
-            tri.lineTo(cx + r * 0.95f, cy)
-            tri.lineTo(cx - r * 0.65f, cy + r)
-            tri.close()
-
-            canvas.drawPath(tri, fillPaint)
-            canvas.drawPath(tri, strokePaint)
-        }
-
-        override fun setAlpha(alpha: Int) {
-            fillPaint.alpha = alpha
-            strokePaint.alpha = alpha
-        }
-
-        override fun setColorFilter(colorFilter: ColorFilter?) {
-            fillPaint.colorFilter = colorFilter
-            strokePaint.colorFilter = colorFilter
-        }
-
-        @Deprecated("Deprecated in Java")
-        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-    }
-
-    private fun formatDuration(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val hours = totalSec / 3600L
-        val min = (totalSec % 3600L) / 60L
-        val sec = totalSec % 60L
-        return if (hours > 0L) {
-            String.format(Locale.getDefault(), "%d:%02d:%02d", hours, min, sec)
-        } else {
-            String.format(Locale.getDefault(), "%02d:%02d", min, sec)
-        }
-    }
-
-    private inner class FolderAdapter(
-        private val items: List<FolderGroup>,
-        private val onClick: (FolderGroup) -> Unit
-    ) : RecyclerView.Adapter<FolderAdapter.VH>() {
-
-        inner class VH(
-            val row: LinearLayout,
-            val ivIcon: ImageView,
-            val tvTitle: TextView,
-            val tvCount: TextView
-        ) : RecyclerView.ViewHolder(row)
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val context = parent.context
-
-            val ivIcon = ImageView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(56f), dp(56f)).apply {
-                    marginEnd = dp(16f)
-                }
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-                setImageDrawable(makeMxFolderDrawable())
+                    Color.parseColor("#7A48B874"),
+                    Color.parseColor("#CC165232"),
+                    Color.parseColor("#E6091F13")
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setStroke(stroke, Color.parseColor("#A8F0BE"))
             }
+        } else {
+            GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#661A2B22"),
+                    Color.parseColor("#990B1510")
+                )
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radius
+                setStroke(stroke, Color.parseColor("#6676E8A5"))
+            }
+        }
+    }
 
-            val textCol = LinearLayout(context).apply {
+    private fun makeSettingsCardDrawable(): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(
+            Color.parseColor("#D910241A"),
+            Color.parseColor("#E609140E"),
+            Color.parseColor("#F2050A07")
+        )
+    ).apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(24f).toFloat()
+        setStroke(dp(1.8f), Color.parseColor("#8CF0A8"))
+    }
+
+    private fun applyHeaderButtonStyles() {
+        val batteryOn = extrasPrefs.getBoolean("battery_saver_enabled", false)
+        val lockOn = extrasPrefs.getBoolean("app_lock_enabled", false)
+        btnSettingsView?.background = makeSquircleDrawable(active = lockOn)
+        btnBatteryView?.background = makeSquircleDrawable(active = batteryOn)
+        btnScan?.background = makeSquircleDrawable(active = true)
+    }
+
+    private fun toggleBatterySaver() {
+        val next = !extrasPrefs.getBoolean("battery_saver_enabled", false)
+        extrasPrefs.edit().putBoolean("battery_saver_enabled", next).apply()
+        applyHeaderButtonStyles()
+        Toast.makeText(this, if (next) "Battery Saver ON" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showZenoSettingsDialog() {
+        isDismissingSettings = false
+        val currentEngine = extrasPrefs.getString("engine_mode", "MEDIA3") ?: "MEDIA3"
+        val currentBoost = extrasPrefs.getInt("sound_boost_percent", 100)
+        val lockEnabled = extrasPrefs.getBoolean("app_lock_enabled", false)
+        val langLabel = when (extrasPrefs.getString("app_language", "system")) {
+            "en" -> "English"
+            "si" -> "සිංහල"
+            else -> "System Default"
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeSettingsCardDrawable()
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            alpha = 0f
+            scaleX = 0.88f
+            scaleY = 0.88f
+            translationY = dp(28f).toFloat()
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4f), dp(2f), dp(4f), dp(12f))
+        }
+        val gear = ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_menu_preferences)
+            setColorFilter(Color.parseColor("#8CF0A8"))
+            layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(10f) }
+        }
+        val headerTitle = TextView(this).apply {
+            text = "Settings"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = TextView(this).apply {
+            text = "✕"
+            textSize = 18f
+            setTextColor(Color.parseColor("#DCEAE2"))
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+        }
+        header.addView(gear)
+        header.addView(headerTitle)
+        header.addView(closeBtn)
+        card.addView(header)
+
+        var dialogRef: AlertDialog? = null
+        fun dismissWithAnim(afterAction: (() -> Unit)? = null) {
+            val dlg = dialogRef ?: return
+            if (isDismissingSettings) return
+            isDismissingSettings = true
+            gear.animate().rotationBy(-90f).setDuration(180L).start()
+            card.animate()
+                .alpha(0f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .translationY(dp(18f).toFloat())
+                .setDuration(180L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    runCatching { dlg.dismiss() }
+                    afterAction?.invoke()
+                }
+                .start()
+        }
+
+        closeBtn.setOnClickListener { dismissWithAnim() }
+
+        val rowsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val animatedRows = mutableListOf<View>()
+
+        fun addDivider() {
+            rowsContainer.addView(View(this).apply {
+                setBackgroundColor(Color.parseColor("#2A76E8A5"))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
+            })
+        }
+
+        fun makeRow(
+            iconRes: Int,
+            title: String,
+            subtitle: String,
+            isSwitch: Boolean = false,
+            switchChecked: Boolean = false,
+            isDisabledInfo: Boolean = false,
+            onClick: () -> Unit
+        ): View {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(6f), dp(11f), dp(6f), dp(11f))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                alpha = 0f
+                translationX = dp(18f).toFloat()
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(if (isDisabledInfo) Color.parseColor("#E07A7A") else Color.parseColor("#8CF0A8"))
+                layoutParams = LinearLayout.LayoutParams(dp(24f), dp(24f)).apply { marginEnd = dp(14f) }
+            }
+            val textCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-
-            val tvTitle = TextView(context).apply {
-                textSize = 18f
-                setTextColor(Color.WHITE)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+            val tvTitle = TextView(this).apply {
+                text = title
+                textSize = 15f
+                setTextColor(if (isDisabledInfo) Color.parseColor("#F2B8B8") else Color.WHITE)
             }
-
-            val tvCount = TextView(context).apply {
-                textSize = 14f
-                setTextColor(Color.parseColor("#CCF0E6"))
+            val tvSub = TextView(this).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(Color.parseColor("#A5C2B2"))
                 setPadding(0, dp(2f), 0, 0)
             }
-
             textCol.addView(tvTitle)
-            textCol.addView(tvCount)
+            textCol.addView(tvSub)
+            row.addView(icon)
+            row.addView(textCol)
 
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = makeGlassCardDrawable()
-                setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-                layoutParams = RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(14f)
+            if (isSwitch) {
+                val sw = SwitchCompat(this).apply {
+                    isChecked = switchChecked
+                    thumbTintList = ColorStateList.valueOf(Color.WHITE)
+                    trackTintList = ColorStateList.valueOf(
+                        if (switchChecked) Color.parseColor("#35C773") else Color.parseColor("#384B41")
+                    )
+                    setOnClickListener { dismissWithAnim { onClick() } }
                 }
-                addView(ivIcon)
-                addView(textCol)
+                row.addView(sw)
+            } else if (!isDisabledInfo) {
+                val chev = TextView(this).apply {
+                    text = "›"
+                    textSize = 22f
+                    setTextColor(Color.parseColor("#B6CFC1"))
+                    setPadding(dp(8f), 0, dp(2f), 0)
+                }
+                row.addView(chev)
             }
 
-            return VH(row, ivIcon, tvTitle, tvCount)
+            if (!isDisabledInfo) {
+                row.setOnClickListener { dismissWithAnim { onClick() } }
+            }
+            animatedRows.add(row)
+            return row
         }
 
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = items[position]
-            holder.tvTitle.text = item.name
-            holder.tvCount.text = if (item.videos.size == 1) "1 video" else "${item.videos.size} videos"
-            holder.row.setOnClickListener { onClick(item) }
+        rowsContainer.addView(makeRow(android.R.drawable.ic_lock_lock, "Set / Change App Lock PIN", "Protect your videos with a PIN") { showSetPinDialog() })
+        addDivider()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_secure, "Enable / Disable App Lock", if (lockEnabled) "App lock is currently ON" else "App lock is currently OFF", isSwitch = true, switchChecked = lockEnabled) { toggleAppLockWithAuth() })
+        addDivider()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_media_play, "Video Engine Switch", if (currentEngine == "MEDIA3") "Current: ExoPlayer" else "Current: System Light") {
+            val nextEngine = if (currentEngine == "MEDIA3") "SYSTEM_LIGHT" else "MEDIA3"
+            extrasPrefs.edit().putString("engine_mode", nextEngine).apply()
+            Toast.makeText(this, "Engine set to $nextEngine", Toast.LENGTH_SHORT).show()
+        })
+        addDivider()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_lock_silent_mode_off, "Default Sound Boost", "Current: ${currentBoost}%") {
+            val nextBoost = when { currentBoost < 150 -> 150; currentBoost < 200 -> 200; else -> 100 }
+            extrasPrefs.edit().putInt("sound_boost_percent", nextBoost).apply()
+            Toast.makeText(this, "Sound Boost: $nextBoost%", Toast.LENGTH_SHORT).show()
+        })
+        addDivider()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_menu_recent_history, "Open Last Exported History", "View your recent exports") { showLatestExportDialog() })
+        addDivider()
+        rowsContainer.addView(makeRow(android.R.drawable.ic_menu_myplaces, "Select Language", langLabel) { showLanguageDialog() })
+        addDivider()
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_dialog_alert,
+                "Not Supported in System Light",
+                "Audio track picker, VLC boost (>100%), SRT sync",
+                isDisabledInfo = true
+            ) {}
+        )
+
+        val bottomClose = Button(this).apply {
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            background = makeSquircleDrawable(active = false)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(42f)
+            ).apply { topMargin = dp(10f) }
+            setOnClickListener { dismissWithAnim() }
         }
 
-        override fun getItemCount(): Int = items.size
+        card.addView(ScrollView(this).apply { addView(rowsContainer) })
+        card.addView(bottomClose)
+
+        dialogRef = AlertDialog.Builder(this)
+            .setView(card)
+            .create().apply {
+                window?.setBackgroundDrawableResource(android.R.color.transparent)
+                setCanceledOnTouchOutside(true)
+                show()
+            }
+
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+            .setDuration(260L).setInterpolator(OvershootInterpolator(1.08f)).start()
+        gear.animate().rotationBy(90f).setDuration(320L).setInterpolator(OvershootInterpolator(1.2f)).start()
+        animatedRows.forEachIndexed { idx, row ->
+            row.animate().alpha(1f).translationX(0f)
+                .setStartDelay(60L + idx * 35L).setDuration(210L)
+                .setInterpolator(AccelerateDecelerateInterpolator()).start()
+        }
     }
 
-    private inner class VideoAdapter(
-        private val items: List<VideoItem>,
-        private val onClick: (VideoItem) -> Unit
-    ) : RecyclerView.Adapter<VideoAdapter.VH>() {
+    private fun showLanguageDialog() {
+        val tags = arrayOf("system", "en", "si")
+        val labels = arrayOf("System Default", "English", "සිංහල (Sinhala)")
+        val currentTag = extrasPrefs.getString("app_language", "system") ?: "system"
+        val checkedIdx = tags.indexOf(currentTag).coerceAtLeast(0)
 
-        inner class VH(
-            val row: LinearLayout,
-            val ivThumb: ImageView,
-            val tvNew: TextView,
-            val tvDurationBadge: TextView,
-            val tvTitle: TextView,
-            val btnPlay: TextView
-        ) : RecyclerView.ViewHolder(row)
+        AlertDialog.Builder(this)
+            .setTitle("Select Language")
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                extrasPrefs.edit()
+                    .putString("app_language", tags[which])
+                    .putBoolean("language_selected", true)
+                    .apply()
+                applySavedLanguage(recreateIfNeeded = true)
+                Toast.makeText(this, "Language: ${labels[which]}", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
-            val context = parent.context
+    private fun showSetPinDialog() {
+        val currentPin = extrasPrefs.getString("app_lock_pin", "") ?: ""
+        val input = EditText(this).apply {
+            hint = if (currentPin.isEmpty()) "Enter new 4+ digit PIN" else "Enter new PIN (or blank to clear)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20f), dp(12f), dp(20f), dp(4f))
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("App Lock PIN")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val pin = input.text.toString().trim()
+                extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
+                isUnlockedThisSession = pin.isEmpty()
+                applyHeaderButtonStyles()
+                Toast.makeText(this, if (pin.isNotEmpty()) "PIN Saved & Lock ON" else "PIN Cleared", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
-            val thumbBox = FrameLayout(context).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(96f), dp(62f)).apply {
-                    marginEnd = dp(14f)
+    private fun toggleAppLockWithAuth() {
+        val current = extrasPrefs.getBoolean("app_lock_enabled", false)
+        val pin = extrasPrefs.getString("app_lock_pin", "") ?: ""
+        if (!current && pin.isEmpty()) { showSetPinDialog(); return }
+        if (current) {
+            verifyPinOrBiometric {
+                extrasPrefs.edit().putBoolean("app_lock_enabled", false).apply()
+                isUnlockedThisSession = true
+                applyHeaderButtonStyles()
+                Toast.makeText(this, "App Lock OFF", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            extrasPrefs.edit().putBoolean("app_lock_enabled", true).apply()
+            applyHeaderButtonStyles()
+            Toast.makeText(this, "App Lock ON", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun enforceAppLockIfNeeded() {
+        val lockEnabled = extrasPrefs.getBoolean("app_lock_enabled", false)
+        if (!lockEnabled || isUnlockedThisSession || isPromptShowing) return
+        verifyPinOrBiometric { isUnlockedThisSession = true }
+    }
+
+    private fun verifyPinOrBiometric(onSuccess: () -> Unit) {
+        val canBio = BiometricManager.from(this).canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        ) == BiometricManager.BIOMETRIC_SUCCESS
+
+        if (canBio) {
+            isPromptShowing = true
+            val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    isPromptShowing = false; onSuccess()
                 }
-                clipToOutline = true
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: Outline) {
-                        outline.setRoundRect(0, 0, view.width, view.height, dp(8f).toFloat())
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    isPromptShowing = false; showPinUnlockDialog(onSuccess)
+                }
+            })
+            prompt.authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Zeno Player Locked")
+                    .setSubtitle("Unlock to continue")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build()
+            )
+        } else {
+            showPinUnlockDialog(onSuccess)
+        }
+    }
+
+    private fun showPinUnlockDialog(onSuccess: () -> Unit) {
+        val savedPin = extrasPrefs.getString("app_lock_pin", "") ?: ""
+        if (savedPin.isEmpty()) { onSuccess(); return }
+        val input = EditText(this).apply {
+            hint = "Enter PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Unlock Zeno Player")
+            .setView(input)
+            .setCancelable(false)
+            .setPositiveButton("Unlock") { _, _ ->
+                if (input.text.toString().trim() == savedPin) onSuccess()
+                else { Toast.makeText(this, "Wrong PIN", Toast.LENGTH_SHORT).show(); showPinUnlockDialog(onSuccess) }
+            }
+            .setNegativeButton("Exit") { _, _ -> finishAffinity() }
+            .show()
+    }
+
+    private fun showLatestExportDialog() {
+        val dir = File(getExternalFilesDir(null) ?: filesDir, "exports")
+        val latest = dir.listFiles()?.maxByOrNull { it.lastModified() }
+        if (latest == null) { Toast.makeText(this, "No exported history yet", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this).setTitle(latest.name)
+            .setMessage(runCatching { latest.readText() }.getOrDefault("Unable to read export."))
+            .setPositiveButton("OK", null).show()
+    }
+
+    private fun ensureMediaPermissionAndScan() {
+        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+        else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val missing = perms.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) loadVideoFolders() else permissionLauncher.launch(missing.toTypedArray())
+    }
+
+    private fun resolveFolderName(bucketName: String?, relativePath: String?, dataPath: String?): String {
+        val cleanBucket = bucketName?.trim().orEmpty()
+        if (cleanBucket.isNotEmpty() && cleanBucket != "0") {
+            return cleanBucket
+        }
+
+        val cleanRel = relativePath?.trim('/')?.split('/')?.lastOrNull { it.isNotBlank() && it != "0" }
+        if (!cleanRel.isNullOrBlank()) {
+            return cleanRel
+        }
+
+        val parentName = dataPath
+            ?.let { File(it).parentFile?.name }
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && it != "0" && it != "emulated" && it != "storage" }
+        if (!parentName.isNullOrBlank()) {
+            return parentName
+        }
+
+        return "Internal Videos"
+    }
+
+    private fun loadVideoFolders() {
+        val map = LinkedHashMap<String, MutableList<VideoItem>>()
+        val projection = mutableListOf(
+            MediaStore.Video.Media._ID,
+            MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.TITLE
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projection.add(MediaStore.Video.Media.RELATIVE_PATH)
+        }
+        @Suppress("DEPRECATION")
+        projection.add(MediaStore.Video.Media.DATA)
+
+        contentResolver.query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            projection.toTypedArray(),
+            null,
+            null,
+            "${MediaStore.Video.Media.DATE_ADDED} DESC"
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+            val bucketCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+            val displayCol = cursor.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
+            val titleCol = cursor.getColumnIndex(MediaStore.Video.Media.TITLE)
+            val relCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+            } else -1
+            @Suppress("DEPRECATION")
+            val dataCol = cursor.getColumnIndex(MediaStore.Video.Media.DATA)
+
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idCol)
+                val bucket = if (bucketCol >= 0) cursor.getString(bucketCol) else null
+                val relPath = if (relCol >= 0) cursor.getString(relCol) else null
+                val dataPath = if (dataCol >= 0) cursor.getString(dataCol) else null
+                val folderName = resolveFolderName(bucket, relPath, dataPath)
+
+                val rawDisplay = if (displayCol >= 0) cursor.getString(displayCol) else null
+                val rawTitle = if (titleCol >= 0) cursor.getString(titleCol) else null
+                val videoTitle = (rawTitle?.takeIf { it.isNotBlank() }
+                    ?: rawDisplay?.substringBeforeLast('.')?.takeIf { it.isNotBlank() }
+                    ?: "Video $id")
+
+                val uri = Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString())
+                map.getOrPut(folderName) { mutableListOf() }.add(VideoItem(uri, videoTitle))
+            }
+        }
+        cachedFolders = map
+        renderFolders()
+    }
+
+    private fun renderFolders() {
+        val containerId = resources.getIdentifier("folderContainer", "id", packageName)
+        val container = if (containerId != 0) findViewById<LinearLayout>(containerId) else null ?: return
+        container.removeAllViews()
+
+        val pinned = pinnedSet()
+        val sorted = cachedFolders.entries.sortedWith(
+            compareByDescending>> { it.key in pinned }
+                .thenBy { it.key.lowercase() }
+        )
+
+        sorted.forEach { (folderName, videos) ->
+            val isPinned = folderName in pinned
+            val isSelected = folderName in selectedFolders
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18f), dp(14f), dp(18f), dp(14f))
+                background = makeSquircleDrawable(active = isSelected || isPinned)
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(10f) }
+
+                setOnLongClickListener {
+                    enterSelectionMode(folderName)
+                    true
+                }
+                setOnClickListener {
+                    if (selectionMode) {
+                        if (folderName in selectedFolders) selectedFolders.remove(folderName) else selectedFolders.add(folderName)
+                        if (selectedFolders.isEmpty()) exitSelectionMode() else updatePinActionBar()
+                        renderFolders()
+                    } else {
+                        showFolderVideosDialog(folderName, videos)
                     }
                 }
             }
 
-            val ivThumb = ImageView(context).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageDrawable(makeTransparentPlayDrawable())
+            val prefix = when {
+                selectionMode && isSelected -> "☑ "
+                selectionMode -> "☐ "
+                isPinned -> "📌 "
+                else -> ""
             }
-
-            val tvNew = TextView(context).apply {
-                text = "NEW"
-                textSize = 9f
+            val title = TextView(this).apply {
+                text = "$prefix$folderName"
+                textSize = 18f
                 setTextColor(Color.WHITE)
-                background = makeNewBadgeDrawable()
-                setPadding(dp(5f), dp(2f), dp(5f), dp(2f))
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP or Gravity.START
-                ).apply {
-                    topMargin = dp(4f)
-                    marginStart = dp(4f)
-                }
             }
-
-            val tvDurationBadge = TextView(context).apply {
-                textSize = 10f
-                setTextColor(Color.WHITE)
-                background = makeDurationBadgeDrawable()
-                setPadding(dp(5f), dp(1.5f), dp(5f), dp(1.5f))
-                layoutParams = FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM or Gravity.END
-                ).apply {
-                    bottomMargin = dp(4f)
-                    marginEnd = dp(4f)
-                }
+            val count = TextView(this).apply {
+                text = "${videos.size} ${if (videos.size == 1) "video" else "videos"}"
+                textSize = 13f
+                setTextColor(Color.parseColor("#B8D4C4"))
             }
-
-            thumbBox.addView(ivThumb)
-            thumbBox.addView(tvNew)
-            thumbBox.addView(tvDurationBadge)
-
-            val tvTitle = TextView(context).apply {
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                textSize = 15f
-                setTextColor(Color.WHITE)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-            }
-
-            val btnPlay = TextView(context).apply {
-                text = "PLAY"
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = makePillButtonDrawable()
-                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    marginStart = dp(10f)
-                }
-            }
-
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = makeGlassCardDrawable()
-                setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-                layoutParams = RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(12f)
-                }
-                addView(thumbBox)
-                addView(tvTitle)
-                addView(btnPlay)
-            }
-
-            return VH(row, ivThumb, tvNew, tvDurationBadge, tvTitle, btnPlay)
+            row.addView(title)
+            row.addView(count)
+            container.addView(row)
         }
-
-        override fun onBindViewHolder(holder: VH, position: Int) {
-            val item = items[position]
-            holder.tvTitle.text = item.title
-            holder.tvDurationBadge.text = formatDuration(item.durationMs)
-            holder.tvNew.visibility = if (isNewVideo(item.dateAddedSec)) View.VISIBLE else View.GONE
-            loadThumbnailInto(holder.ivThumb, item.uri)
-            holder.row.setOnClickListener { onClick(item) }
-            holder.btnPlay.setOnClickListener { onClick(item) }
-        }
-
-        override fun getItemCount(): Int = items.size
     }
+
+    private fun showFolderVideosDialog(folderName: String, videos: List<VideoItem>) {
+        if (videos.isEmpty()) return
+        val labels = videos.mapIndexed { idx, item -> "${idx + 1}. ${item.title}" }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle("$folderName (${videos.size})")
+            .setItems(labels) { _, which ->
+                openFolderInPlayer(folderName, videos, startIndex = which)
+            }
+            .setPositiveButton("Play All") { _, _ ->
+                openFolderInPlayer(folderName, videos, startIndex = 0)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun openFolderInPlayer(folderName: String, videos: List<VideoItem>, startIndex: Int) {
+        if (videos.isEmpty()) return
+        val safeIdx = startIndex.coerceIn(0, videos.lastIndex)
+        val uris = videos.map { it.uri }
+        val intent = Intent(this, PlayerActivity::class.java).apply {
+            data = uris[safeIdx]
+            putStringArrayListExtra("playlist_uris", ArrayList(uris.map { it.toString() }))
+            putExtra("video_index", safeIdx)
+            putExtra("video_title", videos[safeIdx].title)
+            putExtra("folder_name", folderName)
+        }
+        startActivity(intent)
+    }
+
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
 }
