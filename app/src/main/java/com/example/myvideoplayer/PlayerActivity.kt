@@ -1,5 +1,6 @@
 package com.example.myvideoplayer
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -28,6 +29,9 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -39,6 +43,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -55,6 +60,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.kaveenthsara.zenoplayer.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -144,6 +150,7 @@ class PlayerActivity : AppCompatActivity() {
     private var currentIndex: Int = 0
 
     private var isLocked = false
+    private var isClosing = false
     private var controlsVisible = true
     private var isSeeking = false
     private var speedIndex = 0
@@ -243,8 +250,26 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         setupButtons()
+        setupBackHandler()
         setupPlayerGestures()
+        applyIosHyperAnimations()
         setControlsVisible(true)
+        ZenoMotion.openVideoPlayer(this, playerRoot)
+    }
+
+    private fun setupBackHandler() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                closeWithAnimation()
+            }
+        })
+    }
+
+    private fun closeWithAnimation() {
+        if (isClosing || isFinishing) return
+        isClosing = true
+        saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
+        ZenoMotion.closeVideoPlayer(this, playerRoot) { finish() }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -253,6 +278,8 @@ class PlayerActivity : AppCompatActivity() {
         applyDoomGreenSeekBar()
         applyTopCircleStyles()
         applyMxStyleIcons()
+        playerRoot.alpha = 0.65f
+        playerRoot.animate().alpha(1f).setDuration(220L).start()
         playerView.post {
             if (customAspectIndex > 0) applyCustomAspectRatio()
         }
@@ -328,7 +355,6 @@ class PlayerActivity : AppCompatActivity() {
         btnFullscreenResize = findViewById(R.id.btnFullscreenResize)
     }
 
-    // SeekBar ONLY: 3D Magic Doom Green
     private fun applyDoomGreenSeekBar() {
         val trackHeight = dp(10f)
         val radius = trackHeight / 2f
@@ -467,7 +493,6 @@ class PlayerActivity : AppCompatActivity() {
             setPadding(dp(2f), dp(4f), dp(2f), dp(4f))
         }
 
-        // 1. EQ / Sound Boost
         btnSoundBoost = makeTopCircleButton(null) {
             if (activeEngine != EngineMode.MEDIA3) {
                 showCenterFeedback("Boost: Media3 Only")
@@ -481,7 +506,6 @@ class PlayerActivity : AppCompatActivity() {
             scheduleHideControls()
         }
 
-        // 2. Speed (1X)
         val speedBtn = Button(this).apply {
             text = "1X"
             textSize = 13f
@@ -493,23 +517,19 @@ class PlayerActivity : AppCompatActivity() {
             setOnClickListener { btnSpeed.performClick() }
         }
 
-        // 3. Crop / Aspect Ratio
         btnAspectRatio = makeTopCircleButton(null) {
             showCustomAspectDialog()
             scheduleHideControls()
         }
 
-        // 4. Headphones / Audio
         val audioCircle = makeTopCircleButton(null) {
             btnAudio.performClick()
         }
 
-        // 5. Rotate
         val rotateCircle = makeTopCircleButton(null) {
             btnRotate.performClick()
         }
 
-        // 6. > (Subtitle Sync)
         btnToggleExtras = Button(this).apply {
             text = ">"
             textSize = 17f
@@ -693,6 +713,138 @@ class PlayerActivity : AppCompatActivity() {
         )
     }
 
+    private fun animatePressSpring(view: View) {
+        view.animate().cancel()
+        view.animate()
+            .scaleX(0.86f)
+            .scaleY(0.86f)
+            .setDuration(75L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                view.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .setDuration(220L)
+                    .setInterpolator(OvershootInterpolator(1.9f))
+                    .start()
+            }
+            .start()
+    }
+
+    private fun animateControlsVisibility(visible: Boolean) {
+        controlsOverlay.animate().cancel()
+        val slideY = dp(18f).toFloat()
+
+        if (visible) {
+            if (controlsOverlay.visibility != View.VISIBLE) {
+                controlsOverlay.visibility = View.VISIBLE
+                controlsOverlay.alpha = 0f
+                controlsOverlay.translationY = slideY
+            }
+            controlsOverlay.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(240L)
+                .setInterpolator(DecelerateInterpolator(1.4f))
+                .start()
+
+            extraBar.post {
+                for (i in 0 until extraBar.childCount) {
+                    val child = extraBar.getChildAt(i)
+                    child.animate().cancel()
+                    child.alpha = 0f
+                    child.translationY = -dp(10f).toFloat()
+                    child.scaleX = 0.9f
+                    child.scaleY = 0.9f
+                    child.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setStartDelay((i * 28L).coerceAtMost(160L))
+                        .setDuration(230L)
+                        .setInterpolator(OvershootInterpolator(1.25f))
+                        .start()
+                }
+            }
+        } else {
+            controlsOverlay.animate()
+                .alpha(0f)
+                .translationY(slideY * 0.7f)
+                .setDuration(170L)
+                .setInterpolator(AccelerateInterpolator(1.2f))
+                .withEndAction {
+                    if (!controlsVisible) {
+                        controlsOverlay.visibility = View.GONE
+                        controlsOverlay.translationY = 0f
+                    }
+                }
+                .start()
+        }
+    }
+
+    private fun animateFeedbackPop(message: String) {
+        tvCenterFeedback.text = message
+        tvCenterFeedback.animate().cancel()
+        tvCenterFeedback.visibility = View.VISIBLE
+        tvCenterFeedback.alpha = 0f
+        tvCenterFeedback.scaleX = 0.82f
+        tvCenterFeedback.scaleY = 0.82f
+        tvCenterFeedback.translationY = dp(8f).toFloat()
+
+        tvCenterFeedback.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .setInterpolator(OvershootInterpolator(1.6f))
+            .start()
+
+        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        feedbackHandler.postDelayed({
+            tvCenterFeedback.animate()
+                .alpha(0f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
+                .setDuration(150L)
+                .withEndAction { tvCenterFeedback.visibility = View.GONE }
+                .start()
+        }, 850L)
+    }
+
+    private fun animateSeekThumb(active: Boolean) {
+        val thumb = seekBar.thumb ?: return
+        val targetScale = if (active) 1.28f else 1.0f
+        ValueAnimator.ofFloat(if (active) 1.0f else 1.28f, targetScale).apply {
+            duration = 160L
+            interpolator = OvershootInterpolator(1.5f)
+            addUpdateListener { va ->
+                val s = va.animatedValue as Float
+                val size = (dp(24f) * s).toInt().coerceAtLeast(dp(20f))
+                thumb.setBounds(0, 0, size, size)
+                seekBar.invalidate()
+            }
+            start()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun applyIosHyperAnimations() {
+        for (i in 0 until extraBar.childCount) {
+            extraBar.getChildAt(i).setOnTouchListener { v, event ->
+                if (event.action == MotionEvent.ACTION_DOWN) animatePressSpring(v)
+                false
+            }
+        }
+        listOf(btnBack, btnPrev, btnPlayPause, btnNext, btnLock, btnRotate, btnCrop, btnZoom).forEach { b ->
+            b.setOnTouchListener { v, event ->
+                if (event.action == MotionEvent.ACTION_DOWN) animatePressSpring(v)
+                false
+            }
+        }
+    }
+
     private fun applySoundBoost(enabled: Boolean) {
         soundBoostEnabled = enabled
         val sessionId = currentAudioSessionId
@@ -726,16 +878,18 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showCustomAspectDialog() {
         val labels = aspectPresets.map { it.first }.toTypedArray()
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Custom Aspect Ratio")
-            .setSingleChoiceItems(labels, customAspectIndex) { dialog, which ->
+            .setSingleChoiceItems(labels, customAspectIndex) { d, which ->
                 customAspectIndex = which
                 applyCustomAspectRatio()
                 applyTopCircleStyles()
                 showCenterFeedback(aspectPresets[which].first)
-                dialog.dismiss()
+                d.dismiss()
             }
-            .show()
+            .create()
+        dialog.show()
+        ZenoMotion.animatePopup(dialog)
     }
 
     private fun applyCustomAspectRatio() {
@@ -773,18 +927,20 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showSubtitleSyncDialog() {
         val currentIdx = syncDeltas.indexOfFirst { it == subtitleOffsetMs }.takeIf { it >= 0 } ?: 3
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Subtitle Sync")
-            .setSingleChoiceItems(syncOptions, currentIdx) { dialog, which ->
+            .setSingleChoiceItems(syncOptions, currentIdx) { d, which ->
                 subtitleOffsetMs = syncDeltas[which]
                 val subUri = externalSubtitleUri
                 if (subUri != null && activeEngine == EngineMode.MEDIA3) {
                     reloadCurrentMediaWithSubtitle(subUri)
                 }
                 showCenterFeedback("Sub Sync: ${syncOptions[which]}")
-                dialog.dismiss()
+                d.dismiss()
             }
-            .show()
+            .create()
+        dialog.show()
+        ZenoMotion.animatePopup(dialog)
     }
 
     private fun reloadCurrentMediaWithSubtitle(sourceUri: Uri) {
@@ -940,7 +1096,7 @@ class PlayerActivity : AppCompatActivity() {
             addView(input)
         }
 
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Timestamp Bookmarks")
             .setView(box)
             .setPositiveButton("Save") { _, _ ->
@@ -948,19 +1104,23 @@ class PlayerActivity : AppCompatActivity() {
                 showCenterFeedback("Bookmark Saved")
             }
             .setNegativeButton("Close", null)
-            .show()
+            .create()
+        dialog.show()
+        ZenoMotion.animatePopup(dialog)
     }
 
     private fun showFilterPresetDialog() {
         val names = filterPresets.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Filter Presets")
             .setItems(names) { _, idx ->
                 activePresetIndex = idx
                 applyFilterPreset(idx, updateBrightness = !batterySaverEnabled)
                 showCenterFeedback(filterPresets[idx].name)
             }
-            .show()
+            .create()
+        dialog.show()
+        ZenoMotion.animatePopup(dialog)
     }
 
     private fun applyFilterPreset(index: Int, updateBrightness: Boolean) {
@@ -1115,7 +1275,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setupButtons() {
-        btnBack.setOnClickListener { finish() }
+        btnBack.setOnClickListener { closeWithAnimation() }
 
         btnHw.setOnClickListener {
             val pos = currentPositionMs()
@@ -1176,10 +1336,12 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
-            AlertDialog.Builder(this)
+            val dialog = AlertDialog.Builder(this)
                 .setTitle("Audio")
                 .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-                .show()
+                .create()
+            dialog.show()
+            ZenoMotion.animatePopup(dialog)
             scheduleHideControls()
         }
 
@@ -1224,10 +1386,12 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
 
-            AlertDialog.Builder(this)
+            val dialog = AlertDialog.Builder(this)
                 .setTitle("Subtitles")
                 .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-                .show()
+                .create()
+            dialog.show()
+            ZenoMotion.animatePopup(dialog)
             scheduleHideControls()
         }
 
@@ -1298,6 +1462,9 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         btnPlayPause.setOnClickListener {
+            if (currentScale in 0.98f..1.02f && customAspectIndex == 0) {
+                playerView.videoSurfaceView?.let { ZenoMotion.pulseVideoSurface(it, 0.012f) }
+            }
             when (activeEngine) {
                 EngineMode.MEDIA3 -> {
                     val player = exoPlayer ?: return@setOnClickListener
@@ -1363,10 +1530,12 @@ class PlayerActivity : AppCompatActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = true
                 hideControlsHandler.removeCallbacks(hideControlsRunnable)
+                animateSeekThumb(true)
             }
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {
                 isSeeking = false
+                animateSeekThumb(false)
                 val target = (seekBar?.progress ?: 0).toLong()
                 when (activeEngine) {
                     EngineMode.MEDIA3 -> exoPlayer?.seekTo(target)
@@ -1386,6 +1555,7 @@ class PlayerActivity : AppCompatActivity() {
         } else {
             unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
             btnUnlockFloating.visibility = View.GONE
+            ZenoMotion.playUnlockReveal(playerRoot)
             setControlsVisible(true)
             showCenterFeedback("Unlocked")
         }
@@ -1558,7 +1728,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun setControlsVisible(visible: Boolean) {
         controlsVisible = visible
-        controlsOverlay.visibility = if (visible) View.VISIBLE else View.GONE
+        animateControlsVisibility(visible)
         hideControlsHandler.removeCallbacks(hideControlsRunnable)
         if (visible && !isLocked) {
             scheduleHideControls()
@@ -1573,10 +1743,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun showCenterFeedback(message: String) {
-        tvCenterFeedback.text = message
-        tvCenterFeedback.visibility = View.VISIBLE
-        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
-        feedbackHandler.postDelayed(hideFeedbackRunnable, 900L)
+        animateFeedbackPop(message)
     }
 
     private fun updateProgress() {
@@ -1598,7 +1765,7 @@ class PlayerActivity : AppCompatActivity() {
         WindowInsetsControllerCompat(window, playerRoot).let { controller ->
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSPARENT_BARS_BY_SWIPE
         }
     }
 
