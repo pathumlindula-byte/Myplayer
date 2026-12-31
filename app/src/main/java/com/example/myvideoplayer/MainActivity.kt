@@ -1,9 +1,6 @@
 package com.kaveenthsara.zenoplayer
 
 import android.Manifest
-import android.animation.AnimatorSet
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -12,6 +9,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.text.InputType
 import android.view.Gravity
@@ -49,12 +48,12 @@ class MainActivity : AppCompatActivity() {
     )
 
     private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var btnScan: Button? = null
     private var btnSettingsView: View? = null
     private var btnBatteryView: View? = null
     private var pinActionBar: LinearLayout? = null
-    private var popupDoomAnimator: AnimatorSet? = null
 
     private var cachedFolders: Map<String, List<VideoItem>> = emptyMap()
     private val selectedFolders = LinkedHashSet<String>()
@@ -98,79 +97,46 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        stopPopupDoomSticker()
+        mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
-    private fun stopPopupDoomSticker() {
-        popupDoomAnimator?.cancel()
-        popupDoomAnimator = null
-    }
-
     private fun resolveDoomResId(): Int =
-        resources.getIdentifier("doom_sticker", "drawable", packageName)
-            .takeIf { it != 0 }
-            ?: resources.getIdentifier("ic_launcher_foreground", "mipmap", packageName)
-                .takeIf { it != 0 }
-            ?: android.R.drawable.sym_def_app_icon
+        runCatching {
+            listOf("doom_sticker", "victor_doom", "doom_victor", "dr_doom")
+                .firstNotNullOfOrNull { name ->
+                    resources.getIdentifier(name, "drawable", packageName).takeIf { it != 0 }
+                }
+                ?: resources.getIdentifier("ic_launcher_foreground", "mipmap", packageName)
+                    .takeIf { it != 0 }
+                ?: android.R.drawable.sym_def_app_icon
+        }.getOrDefault(android.R.drawable.sym_def_app_icon)
 
-    private fun wrapWithCornerDoomSticker(card: View, atTop: Boolean = true): FrameLayout {
-        stopPopupDoomSticker()
-
+    private fun wrapWithStaticDoomSticker(card: View, atTop: Boolean = true): FrameLayout {
         val host = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
-            setPadding(dp(8f), dp(14f), dp(8f), dp(14f))
+            setPadding(dp(6f), dp(6f), dp(6f), dp(6f))
         }
 
         val cardParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            if (atTop) topMargin = dp(14f) else bottomMargin = dp(14f)
+            if (atTop) topMargin = dp(22f) else bottomMargin = dp(22f)
         }
         host.addView(card, cardParams)
 
-        val size = dp(48f)
+        val size = dp(44f)
         val sticker = ImageView(this).apply {
             setImageResource(resolveDoomResId())
-            alpha = 0.98f
-            elevation = dp(30f).toFloat()
+            alpha = 0.96f
             isClickable = false
             isFocusable = false
             layoutParams = FrameLayout.LayoutParams(size, size).apply {
                 gravity = if (atTop) (Gravity.TOP or Gravity.END) else (Gravity.BOTTOM or Gravity.END)
-                setMargins(0, if (atTop) -dp(12f) else 0, -dp(4f), if (atTop) 0 else -dp(12f))
+                setMargins(0, if (atTop) dp(2f) else 0, dp(4f), if (atTop) 0 else dp(2f))
             }
         }
         host.addView(sticker)
-        sticker.bringToFront()
-
-        val hopY = ObjectAnimator.ofFloat(sticker, View.TRANSLATION_Y, 0f, -dp(9f).toFloat(), 0f).apply {
-            duration = 620L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val tilt = ObjectAnimator.ofFloat(sticker, View.ROTATION, -11f, 11f, -11f).apply {
-            duration = 620L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val squashX = ObjectAnimator.ofFloat(sticker, View.SCALE_X, 1.0f, 1.12f, 0.94f, 1.0f).apply {
-            duration = 620L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-        val squashY = ObjectAnimator.ofFloat(sticker, View.SCALE_Y, 1.0f, 0.90f, 1.08f, 1.0f).apply {
-            duration = 620L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = AccelerateDecelerateInterpolator()
-        }
-
-        popupDoomAnimator = AnimatorSet().apply {
-            playTogether(hopY, tilt, squashX, squashY)
-            start()
-        }
         return host
     }
 
@@ -211,12 +177,12 @@ class MainActivity : AppCompatActivity() {
         val current = AppCompatDelegate.getApplicationLocales()
         if (current.toLanguageTags() != locales.toLanguageTags()) {
             AppCompatDelegate.setApplicationLocales(locales)
-            if (recreateIfNeeded) recreate()
+            if (recreateIfNeeded && !isFinishing && !isDestroyed) recreate()
         }
     }
 
     private fun showFirstLaunchLanguageDialog() {
-        if (isLanguageDialogShowing || isFinishing) return
+        if (isLanguageDialogShowing || isFinishing || isDestroyed) return
         isLanguageDialogShowing = true
 
         val tags = arrayOf("en", "si", "system")
@@ -228,8 +194,8 @@ class MainActivity : AppCompatActivity() {
             background = makeSettingsCardDrawable()
             setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
             alpha = 0f
-            scaleX = 0.9f
-            scaleY = 0.9f
+            scaleX = 0.92f
+            scaleY = 0.92f
         }
         card.addView(TextView(this).apply {
             text = "Choose Language / භාෂාව තෝරන්න"
@@ -276,34 +242,36 @@ class MainActivity : AppCompatActivity() {
                 dp(44f)
             ).apply { topMargin = dp(6f) }
             setOnClickListener {
+                val chosenTag = tags[selectedIdx]
                 extrasPrefs.edit()
-                    .putString("app_language", tags[selectedIdx])
+                    .putString("app_language", chosenTag)
                     .putBoolean("language_selected", true)
                     .apply()
                 isLanguageDialogShowing = false
-                stopPopupDoomSticker()
-                dialog?.dismiss()
-                applySavedLanguage(recreateIfNeeded = true)
-                ensureMediaPermissionAndScan()
+                runCatching { dialog?.dismiss() }
+                mainHandler.post {
+                    applySavedLanguage(recreateIfNeeded = true)
+                    ensureMediaPermissionAndScan()
+                }
             }
         })
 
-        val host = wrapWithCornerDoomSticker(card, atTop = true)
+        val host = wrapWithStaticDoomSticker(card, atTop = true)
         dialog = AlertDialog.Builder(this)
             .setView(host)
             .setCancelable(false)
             .create().apply {
                 window?.setBackgroundDrawableResource(android.R.color.transparent)
-                setOnDismissListener { stopPopupDoomSticker() }
-                show()
+                setOnDismissListener { isLanguageDialogShowing = false }
+                runCatching { show() }
             }
 
         card.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(240L)
-            .setInterpolator(OvershootInterpolator(1.06f))
+            .setDuration(220L)
+            .setInterpolator(OvershootInterpolator(1.04f))
             .start()
     }
 
@@ -343,7 +311,6 @@ class MainActivity : AppCompatActivity() {
             tag = "zeno_floating_actions"
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            elevation = dp(20f).toFloat()
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -541,6 +508,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showZenoSettingsDialog() {
+        if (isFinishing || isDestroyed) return
         isDismissingSettings = false
         val currentEngine = extrasPrefs.getString("engine_mode", "MEDIA3") ?: "MEDIA3"
         val currentBoost = extrasPrefs.getInt("sound_boost_percent", 100)
@@ -555,7 +523,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = makeSettingsCardDrawable()
             setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-            alpha = 0f; scaleX = 0.88f; scaleY = 0.88f; translationY = dp(28f).toFloat()
+            alpha = 0f; scaleX = 0.9f; scaleY = 0.9f; translationY = dp(22f).toFloat()
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -582,11 +550,12 @@ class MainActivity : AppCompatActivity() {
             val dlg = dialogRef ?: return
             if (isDismissingSettings) return
             isDismissingSettings = true
-            stopPopupDoomSticker()
-            gear.animate().rotationBy(-90f).setDuration(180L).start()
-            card.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).translationY(dp(18f).toFloat())
+            card.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).translationY(dp(16f).toFloat())
                 .setDuration(180L).setInterpolator(AccelerateDecelerateInterpolator())
-                .withEndAction { runCatching { dlg.dismiss() }; afterAction?.invoke() }.start()
+                .withEndAction {
+                    runCatching { dlg.dismiss() }
+                    afterAction?.invoke()
+                }.start()
         }
         closeBtn.setOnClickListener { dismissWithAnim() }
 
@@ -602,7 +571,7 @@ class MainActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6f), dp(11f), dp(6f), dp(11f))
-                alpha = 0f; translationX = dp(18f).toFloat()
+                alpha = 0f; translationX = dp(16f).toFloat()
             }
             val icon = ImageView(this).apply {
                 setImageResource(iconRes)
@@ -662,17 +631,15 @@ class MainActivity : AppCompatActivity() {
         card.addView(ScrollView(this).apply { addView(rowsContainer) })
         card.addView(bottomClose)
 
-        val host = wrapWithCornerDoomSticker(card, atTop = true)
+        val host = wrapWithStaticDoomSticker(card, atTop = true)
         dialogRef = AlertDialog.Builder(this).setView(host).create().apply {
             window?.setBackgroundDrawableResource(android.R.color.transparent)
             setCanceledOnTouchOutside(true)
-            setOnCancelListener { isDismissingSettings = false; stopPopupDoomSticker() }
-            setOnDismissListener { stopPopupDoomSticker() }
-            show()
+            setOnCancelListener { isDismissingSettings = false }
+            runCatching { show() }
         }
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(260L).setInterpolator(OvershootInterpolator(1.08f)).start()
-        gear.animate().rotationBy(90f).setDuration(320L).start()
-        animatedRows.forEachIndexed { i, r -> r.animate().alpha(1f).translationX(0f).setStartDelay(60L + i * 35L).setDuration(210L).start() }
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(240L).setInterpolator(OvershootInterpolator(1.06f)).start()
+        animatedRows.forEachIndexed { i, r -> r.animate().alpha(1f).translationX(0f).setStartDelay(50L + i * 30L).setDuration(200L).start() }
     }
 
     private fun showLanguageDialog() {
@@ -749,7 +716,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             lastScanMessage = "Video permission needed. Tap to allow."
             renderFolders()
-            permissionLauncher.launch(perms)
+            runCatching { permissionLauncher.launch(perms) }
         }
     }
 
