@@ -45,6 +45,8 @@ import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -431,7 +433,7 @@ class MainActivity : AppCompatActivity() {
 
         var dialog: AlertDialog? = null
         card.addView(Button(this).apply {
-            text = "CONTINUE"
+            text = tr("CONTINUE", "ඉදිරියට")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(true)
@@ -689,7 +691,11 @@ class MainActivity : AppCompatActivity() {
         val next = !extrasPrefs.getBoolean("battery_saver_enabled", false)
         extrasPrefs.edit().putBoolean("battery_saver_enabled", next).apply()
         applyHeaderButtonStyles()
-        Toast.makeText(this, if (next) "Battery Saver ON" else "Battery Saver OFF", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (next) tr("Battery Saver ON", "Battery Saver සක්‍රියයි") else tr("Battery Saver OFF", "Battery Saver අක්‍රියයි"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     private fun showZenoSettingsDialog() {
@@ -721,7 +727,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(10f) }
         }
         val headerTitle = TextView(this).apply {
-            text = "Settings"
+            text = tr("Settings", "සැකසුම්")
             textSize = 20f
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -802,29 +808,72 @@ class MainActivity : AppCompatActivity() {
             return row
         }
 
-        rowsContainer.addView(makeRow(android.R.drawable.ic_lock_lock, "Set / Change App Lock PIN", "Protect your videos with a PIN") { showSetPinDialog() })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_lock_lock,
+                tr("Set / Change App Lock PIN", "App Lock PIN සකසන්න / වෙනස් කරන්න"),
+                tr("Protect your videos with a PIN", "වීඩියෝ PIN එකකින් ආරක්ෂා කරන්න")
+            ) { showSetPinDialog() }
+        )
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_secure, "Enable / Disable App Lock", if (lockEnabled) "ON" else "OFF", true, lockEnabled) { toggleAppLockWithAuth() })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_secure,
+                tr("Enable / Disable App Lock", "App Lock සක්‍රිය / අක්‍රිය කරන්න"),
+                if (lockEnabled) tr("ON", "සක්‍රියයි") else tr("OFF", "අක්‍රියයි"),
+                true,
+                lockEnabled
+            ) { toggleAppLockWithAuth() }
+        )
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_media_play, "Video Engine Switch", "Current: $currentEngine") {
-            val next = if (currentEngine == "MEDIA3") "SYSTEM_LIGHT" else "MEDIA3"
-            extrasPrefs.edit().putString("engine_mode", next).apply()
-            Toast.makeText(this, "Engine: $next", Toast.LENGTH_SHORT).show()
-        })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_media_play,
+                tr("Video Engine Switch", "Video Engine මාරු කරන්න"),
+                tr("Current: $currentEngine", "දැනට: $currentEngine")
+            ) {
+                val next = if (currentEngine == "MEDIA3") "SYSTEM_LIGHT" else "MEDIA3"
+                extrasPrefs.edit().putString("engine_mode", next).apply()
+                Toast.makeText(this, "Engine: $next", Toast.LENGTH_SHORT).show()
+            }
+        )
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_lock_silent_mode_off, "Default Sound Boost", "Current: $currentBoost%") {
-            val next = when { currentBoost < 150 -> 150; currentBoost < 200 -> 200; else -> 100 }
-            extrasPrefs.edit().putInt("sound_boost_percent", next).apply()
-            Toast.makeText(this, "Boost: $next%", Toast.LENGTH_SHORT).show()
-        })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_lock_silent_mode_off,
+                tr("Default Sound Boost", "Default Sound Boost"),
+                tr("Current: $currentBoost%", "දැනට: $currentBoost%")
+            ) {
+                val next = when { currentBoost < 150 -> 150; currentBoost < 200 -> 200; else -> 100 }
+                extrasPrefs.edit().putInt("sound_boost_percent", next).apply()
+                Toast.makeText(this, "Boost: $next%", Toast.LENGTH_SHORT).show()
+            }
+        )
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_menu_recent_history, "Open Last Exported History", "Recent exports") { showLatestExportDialog() })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_menu_recent_history,
+                tr("Open Last Exported History", "අවසන් Export History බලන්න"),
+                tr("Recent exports", "මෑත exports")
+            ) { showLatestExportDialog() }
+        )
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_menu_myplaces, "Select Language", langLabel) { showLanguageDialog() })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_menu_myplaces,
+                tr("Select Language", "භාෂාව තෝරන්න"),
+                langLabel
+            ) { showLanguageDialog() }
+        )
         addDivider()
-        rowsContainer.addView(makeRow(android.R.drawable.ic_dialog_alert, "Not Supported in System Light", "Tap to view vertical list", isDisabledInfo = true) {
-            showUnsupportedFeaturesVerticalList()
-        })
+        rowsContainer.addView(
+            makeRow(
+                android.R.drawable.ic_dialog_alert,
+                tr("Not Supported in System Light", "System Light හි සහාය නොදක්වයි"),
+                tr("Tap to view vertical list", "ලැයිස්තුව බලන්න tap කරන්න"),
+                isDisabledInfo = true
+            ) { showUnsupportedFeaturesVerticalList() }
+        )
 
         val bottomClose = Button(this).apply {
             text = "✕"
@@ -852,12 +901,12 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
 
         val items = listOf(
-            "Audio Picker" to "Multi-audio track selection තවම attach කරලා නෑ",
-            "VLC Sound Boost (>100%)" to "System Light mode එකේ boost limit 100% වේ",
-            "SRT Subtitle Sync" to "Subtitle timing offset/delay adjustment වැඩ නෑ",
-            "Sinhala / Multi-Language UI" to "සමහර buttons/labels තවම English වලින් පේනවා",
-            "Folder-Only Pinning" to "Videos pin කරන්න බෑ; folders විතරයි pin කරන්න පුළුවන්",
-            "Export History Viewer" to "Exports folder එකේ files නැත්නම් empty වේ"
+            "Audio Picker" to "PlayerActivity Media3 TrackSelector attach කරන්න ඕනේ",
+            "VLC Sound Boost (>100%)" to "PlayerActivity LoudnessEnhancer/VLC boost wire කරන්න ඕනේ",
+            "SRT Subtitle Sync" to "PlayerActivity subtitle offset delay wire කරන්න ඕනේ",
+            "Sinhala / Multi-Language UI" to "MainActivity dialogs/labels tr() හරහා update කළා",
+            "Folder-Only Pinning" to "Folders long-press කරලා pin/unpin කරන්න පුළුවන්",
+            "Export History Viewer" to "Exports නැත්නම් sample log export කරන්න පුළුවන්"
         )
 
         val rootCard = LinearLayout(this).apply {
@@ -867,7 +916,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         rootCard.addView(TextView(this).apply {
-            text = "Unsupported / Not Working Features"
+            text = tr("Unsupported / Not Working Features", "සහාය නොදක්වන / ක්‍රියා නොකරන අංග")
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(10f))
@@ -913,7 +962,7 @@ class MainActivity : AppCompatActivity() {
 
         var dialog: AlertDialog? = null
         rootCard.addView(Button(this).apply {
-            text = "CLOSE"
+            text = tr("CLOSE", "වසන්න")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(true)
@@ -954,7 +1003,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
         }
         card.addView(TextView(this).apply {
-            text = "Select Language"
+            text = tr("Select Language", "භාෂාව තෝරන්න")
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(12f))
@@ -1003,7 +1052,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(10f) }
         }
         btnRow.addView(Button(this).apply {
-            text = "CANCEL"
+            text = tr("CANCEL", "අවලංගු")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(false)
@@ -1011,7 +1060,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { runCatching { dialog?.dismiss() } }
         })
         btnRow.addView(Button(this).apply {
-            text = "APPLY"
+            text = tr("APPLY", "යොදන්න")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(true)
@@ -1038,13 +1087,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
         }
         card.addView(TextView(this).apply {
-            text = "Set / Change App Lock PIN"
+            text = tr("Set / Change App Lock PIN", "App Lock PIN සකසන්න / වෙනස් කරන්න")
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(10f))
         })
         val input = EditText(this).apply {
-            hint = "Enter 4+ digit PIN (blank to clear)"
+            hint = tr("Enter 4+ digit PIN (blank to clear)", "ඉලක්කම් 4+ PIN එකක් දෙන්න")
             setHintTextColor(Color.parseColor(DOOM_SUBTEXT))
             setTextColor(Color.WHITE)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
@@ -1062,7 +1111,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(12f) }
         }
         row.addView(Button(this).apply {
-            text = "CANCEL"
+            text = tr("CANCEL", "අවලංගු")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(false)
@@ -1070,7 +1119,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { runCatching { dialog?.dismiss() } }
         })
         row.addView(Button(this).apply {
-            text = "SAVE"
+            text = tr("SAVE", "සුරකින්න")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(true)
@@ -1160,13 +1209,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
         }
         card.addView(TextView(this).apply {
-            text = "Unlock Zeno Player"
+            text = tr("Unlock Zeno Player", "Zeno Player අගුළු අරින්න")
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(10f))
         })
         val input = EditText(this).apply {
-            hint = "Enter Zeno Player PIN"
+            hint = tr("Enter Zeno Player PIN", "PIN ඇතුළත් කරන්න")
             setHintTextColor(Color.parseColor(DOOM_SUBTEXT))
             setTextColor(Color.WHITE)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
@@ -1184,7 +1233,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { topMargin = dp(12f) }
         }
         row.addView(Button(this).apply {
-            text = "EXIT"
+            text = tr("EXIT", "පිටවන්න")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(false)
@@ -1196,7 +1245,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         row.addView(Button(this).apply {
-            text = "UNLOCK"
+            text = tr("UNLOCK", "අරින්න")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(true)
@@ -1207,7 +1256,7 @@ class MainActivity : AppCompatActivity() {
                     runCatching { dialog?.dismiss() }
                     onSuccess()
                 } else {
-                    Toast.makeText(this@MainActivity, "Wrong PIN", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, tr("Wrong PIN", "වැරදි PIN"), Toast.LENGTH_SHORT).show()
                     input.text?.clear()
                 }
             }
@@ -1221,9 +1270,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun createSampleExportLog(): File {
+        val exportsDir = File(getExternalFilesDir(null) ?: filesDir, "exports").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val file = File(exportsDir, "zeno_export_$stamp.txt")
+        val content = buildString {
+            appendLine("Zeno Player Export Summary")
+            appendLine("Engine: ${extrasPrefs.getString("engine_mode", "MEDIA3")}")
+            appendLine("Sound Boost: ${extrasPrefs.getInt("sound_boost_percent", 100)}%")
+            appendLine("Folders: ${cachedFolders.size}")
+            appendLine("Pinned: ${pinnedSet().joinToString()}")
+        }
+        file.writeText(content)
+        return file
+    }
+
     private fun showLatestExportDialog() {
-        val latest = File(getExternalFilesDir(null) ?: filesDir, "exports").listFiles()?.maxByOrNull { it.lastModified() }
-        if (latest == null) { Toast.makeText(this, "No exports yet", Toast.LENGTH_SHORT).show(); return }
+        val exportsDir = File(getExternalFilesDir(null) ?: filesDir, "exports")
+        val latest = exportsDir.listFiles()?.maxByOrNull { it.lastModified() }
+        if (latest == null) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = makeSettingsCardDrawable()
+                setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
+            }
+            card.addView(TextView(this).apply {
+                text = tr("No exports yet", "තවම exports නැත")
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                setPadding(0, 0, 0, dp(10f))
+            })
+            card.addView(TextView(this).apply {
+                text = tr("Create a snapshot log now?", "දැන් export log එකක් සාදන්නද?")
+                textSize = 13f
+                setTextColor(Color.parseColor(DOOM_SUBTEXT))
+            })
+            var dialog: AlertDialog? = null
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(12f) }
+            }
+            row.addView(Button(this).apply {
+                text = tr("CLOSE", "වසන්න")
+                setTextColor(Color.WHITE)
+                clearTint(this)
+                background = makeGlass25DDrawable(false)
+                layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
+                setOnClickListener { runCatching { dialog?.dismiss() } }
+            })
+            row.addView(Button(this).apply {
+                text = tr("EXPORT LOG", "LOG සාදන්න")
+                setTextColor(Color.WHITE)
+                clearTint(this)
+                background = makeGlass25DDrawable(true)
+                layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f)
+                setOnClickListener {
+                    createSampleExportLog()
+                    runCatching { dialog?.dismiss() }
+                    showLatestExportDialog()
+                }
+            })
+            card.addView(row)
+            dialog = AlertDialog.Builder(this).setView(card).create().apply {
+                styleDialogWindow(this, 0.24f)
+                runCatching { show() }
+            }
+            return
+        }
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1246,7 +1360,7 @@ class MainActivity : AppCompatActivity() {
         })
         var dialog: AlertDialog? = null
         card.addView(Button(this).apply {
-            text = "OK"
+            text = tr("OK", "හරි")
             setTextColor(Color.WHITE)
             clearTint(this)
             background = makeGlass25DDrawable(true)
@@ -1645,6 +1759,8 @@ class MainActivity : AppCompatActivity() {
             putExtra("video_index", safe)
             putExtra("video_title", videos[safe].title)
             putExtra("folder_name", folder)
+            putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
+            putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
         })
     }
 
