@@ -73,10 +73,10 @@ class MainActivity : AppCompatActivity() {
             setContentView(buildFallbackRootLayout())
         }
 
-        applySafeHeaderInsets()
-        bindHeaderButtons()
-        setupPinActionBar()
-        applyHeaderButtonStyles()
+        runCatching { applySafeHeaderInsets() }
+        runCatching { bindHeaderButtons() }
+        runCatching { setupPinActionBar() }
+        runCatching { applyHeaderButtonStyles() }
 
         if (!extrasPrefs.getBoolean("language_selected", false)) {
             mainHandler.post { showFirstLaunchLanguageDialog() }
@@ -87,7 +87,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyHeaderButtonStyles()
+        runCatching { applyHeaderButtonStyles() }
         window?.decorView?.findViewWithTag<View>("zeno_floating_actions")?.bringToFront()
         if (extrasPrefs.getBoolean("language_selected", false)) {
             enforceAppLockIfNeeded()
@@ -261,7 +261,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindHeaderButtons() {
         val resIdScan = resources.getIdentifier("btnScan", "id", packageName)
         val scanFound: Button? = if (resIdScan != 0) findViewById(resIdScan) else null
-        btnScan = scanFound ?: window?.decorView?.findViewWithTag("zeno_scan_btn")
+        btnScan = scanFound ?: (window?.decorView?.findViewWithTag<View>("zeno_scan_btn") as? Button)
 
         btnScan?.apply {
             minWidth = 0
@@ -360,7 +360,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
         scroll.addView(box)
-        root.addView(scroll, 1)
+        root.addView(scroll, 1.coerceAtMost(root.childCount))
         return box
     }
 
