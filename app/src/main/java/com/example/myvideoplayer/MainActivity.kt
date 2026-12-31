@@ -58,11 +58,11 @@ class MainActivity : AppCompatActivity() {
     )
 
     private companion object {
-        const val DOOM_GLOW = "#52C47E"
-        const val DOOM_EMERALD_MID = "#1B5E3A"
-        const val DOOM_STEEL = "#B8C7BE"
+        const val DOOM_GLOW = "#49B874"
+        const val DOOM_EMERALD_MID = "#154D2E"
+        const val DOOM_STEEL = "#C2D1C8"
         const val DOOM_SUBTEXT = "#B6C8BE"
-        const val DOOM_WARN_TEXT = "#EAA8A8"
+        const val DOOM_WARN_TEXT = "#F0B0B0"
     }
 
     private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
@@ -166,7 +166,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setBackgroundTintList(v, null)
     }
 
-    private fun styleDialogWindow(dialog: AlertDialog, dim: Float = 0.08f) {
+    private fun styleDialogWindow(dialog: AlertDialog, dim: Float = 0.55f) {
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
             setDimAmount(dim)
@@ -269,7 +269,7 @@ class MainActivity : AppCompatActivity() {
         extrasPrefs.edit().putStringSet("pinned_folders", set.toSet()).apply()
     }
 
-    // 289953.jpg style: clear transparent glass + soft emerald rim glow
+    // Doom emerald glass buttons
     private fun makeGlass25DDrawable(active: Boolean): LayerDrawable {
         val radius = dp(16f).toFloat()
         val glowOuter = GradientDrawable().apply {
@@ -277,25 +277,25 @@ class MainActivity : AppCompatActivity() {
             cornerRadius = radius
             setStroke(
                 dp(2f),
-                if (active) Color.parseColor("#4D52C47E") else Color.parseColor("#268FA89B")
+                if (active) Color.parseColor("#8849B874") else Color.parseColor("#447A9687")
             )
             setColor(Color.TRANSPARENT)
         }
         val glassBody = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             if (active) intArrayOf(
-                Color.parseColor("#331F5C3A"),
-                Color.parseColor("#1C0C2417")
+                Color.parseColor("#D9184D30"),
+                Color.parseColor("#E60B2617")
             ) else intArrayOf(
-                Color.parseColor("#2215241C"),
-                Color.parseColor("#14090E0B")
+                Color.parseColor("#CC14261D"),
+                Color.parseColor("#D90A140F")
             )
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(14.5f).toFloat()
             setStroke(
-                dp(1f),
-                if (active) Color.parseColor("#997EE3A6") else Color.parseColor("#599EB5A8")
+                dp(1.2f),
+                if (active) Color.parseColor("#B867D492") else Color.parseColor("#738FA89B")
             )
         }
         val sheen = GradientDrawable(
@@ -314,42 +314,43 @@ class MainActivity : AppCompatActivity() {
     private fun makeSquircleDrawable(active: Boolean): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
         if (active) intArrayOf(
-            Color.parseColor("#2E1F5C3A"),
-            Color.parseColor("#1A0B1F14")
+            Color.parseColor("#D916472C"),
+            Color.parseColor("#E60A2114")
         ) else intArrayOf(
-            Color.parseColor("#18111613"),
-            Color.parseColor("#10070A08")
+            Color.parseColor("#CC0C2618"),
+            Color.parseColor("#D907140D")
         )
     ).apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(16f).toFloat()
         setStroke(
-            dp(1f),
-            if (active) Color.parseColor("#8869D697") else Color.parseColor("#477B9185")
+            dp(1.1f),
+            if (active) Color.parseColor("#AA67D492") else Color.parseColor("#6649B874")
         )
     }
 
     private fun makePlayButtonDrawable(): LayerDrawable = makeGlass25DDrawable(true)
 
+    // Solid-enough Doom emerald glass popup card (no background text bleed-through)
     private fun makeSettingsCardDrawable(): LayerDrawable {
         val radius = dp(24f).toFloat()
         val softHalo = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radius
-            setStroke(dp(3.5f), Color.parseColor("#3852C47E"))
+            setStroke(dp(3.5f), Color.parseColor("#6649B874"))
             setColor(Color.TRANSPARENT)
         }
         val body = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                Color.parseColor("#540B1F14"),
-                Color.parseColor("#4708140E"),
-                Color.parseColor("#52060D09")
+                Color.parseColor("#EC0C2618"),
+                Color.parseColor("#F0081A10"),
+                Color.parseColor("#F5050F0A")
             )
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(22f).toFloat()
-            setStroke(dp(1.2f), Color.parseColor("#9C7CE3A5"))
+            setStroke(dp(1.4f), Color.parseColor("#C267D492"))
         }
         return LayerDrawable(arrayOf(softHalo, body)).apply {
             setLayerInset(1, dp(2f), dp(2f), dp(2f), dp(2f))
@@ -455,7 +456,7 @@ class MainActivity : AppCompatActivity() {
             .setView(card)
             .setCancelable(false)
             .create().apply {
-                styleDialogWindow(this, 0.08f)
+                styleDialogWindow(this, 0.55f)
                 setOnDismissListener { isLanguageDialogShowing = false }
                 runCatching { show() }
             }
@@ -742,7 +743,7 @@ class MainActivity : AppCompatActivity() {
         val rowsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun addDivider() {
             rowsContainer.addView(View(this).apply {
-                setBackgroundColor(Color.parseColor("#3369D697"))
+                setBackgroundColor(Color.parseColor("#4467D492"))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
             })
         }
@@ -841,7 +842,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(bottomClose)
 
         dialogRef = AlertDialog.Builder(this).setView(card).create().apply {
-            styleDialogWindow(this, 0.08f)
+            styleDialogWindow(this, 0.55f)
             setCanceledOnTouchOutside(true)
             runCatching { show() }
         }
@@ -926,7 +927,7 @@ class MainActivity : AppCompatActivity() {
         dialog = AlertDialog.Builder(this)
             .setView(rootCard)
             .create().apply {
-                styleDialogWindow(this, 0.08f)
+                styleDialogWindow(this, 0.55f)
                 runCatching { show() }
             }
     }
@@ -1025,7 +1026,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(btnRow)
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
-            styleDialogWindow(this, 0.08f)
+            styleDialogWindow(this, 0.55f)
             runCatching { show() }
         }
     }
@@ -1085,7 +1086,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(row)
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
-            styleDialogWindow(this, 0.08f)
+            styleDialogWindow(this, 0.55f)
             runCatching { show() }
         }
     }
@@ -1214,7 +1215,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(row)
 
         dialog = AlertDialog.Builder(this).setView(card).setCancelable(false).create().apply {
-            styleDialogWindow(this, 0.08f)
+            styleDialogWindow(this, 0.55f)
             setOnDismissListener { isPinDialogShowing = false }
             runCatching { show() }
         }
@@ -1253,7 +1254,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { runCatching { dialog?.dismiss() } }
         })
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
-            styleDialogWindow(this, 0.08f)
+            styleDialogWindow(this, 0.55f)
             runCatching { show() }
         }
     }
@@ -1479,7 +1480,7 @@ class MainActivity : AppCompatActivity() {
         val screen = LinearLayout(this).apply {
             tag = "zeno_fullscreen_folder"
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#8C060B08"))
+            setBackgroundColor(Color.parseColor("#CC060C08"))
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -1534,7 +1535,7 @@ class MainActivity : AppCompatActivity() {
                 background = GradientDrawable().apply {
                     setColor(Color.parseColor(DOOM_EMERALD_MID))
                     cornerRadius = dp(10f).toFloat()
-                    setStroke(dp(1f), Color.parseColor("#5569D697"))
+                    setStroke(dp(1f), Color.parseColor("#6667D492"))
                 }
                 clipToOutline = true
             }
@@ -1596,7 +1597,6 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { openVideosInPlayer(folder, videos, idx) }
             }
 
-            // Video pinning/selection disabled; tapping opens video directly
             card.setOnClickListener { openVideosInPlayer(folder, videos, idx) }
 
             card.addView(thumbFrame)
