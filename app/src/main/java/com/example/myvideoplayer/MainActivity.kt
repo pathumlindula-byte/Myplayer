@@ -16,8 +16,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -30,12 +28,10 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.SwitchCompat
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
-import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
@@ -63,7 +59,6 @@ class MainActivity : AppCompatActivity() {
     private var isUnlockedThisSession = false
     private var isPromptShowing = false
     private var isLanguageDialogShowing = false
-    private var isDismissingSettings = false
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -71,9 +66,12 @@ class MainActivity : AppCompatActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        applySavedLanguage(recreateIfNeeded = false)
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        runCatching {
+            setContentView(R.layout.activity_main)
+        }.onFailure {
+            setContentView(buildFallbackRootLayout())
+        }
 
         applySafeHeaderInsets()
         bindHeaderButtons()
@@ -81,7 +79,7 @@ class MainActivity : AppCompatActivity() {
         applyHeaderButtonStyles()
 
         if (!extrasPrefs.getBoolean("language_selected", false)) {
-            showFirstLaunchLanguageDialog()
+            mainHandler.post { showFirstLaunchLanguageDialog() }
         } else {
             ensureMediaPermissionAndScan()
         }
@@ -99,6 +97,60 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    private fun buildFallbackRootLayout(): FrameLayout = FrameLayout(this).apply {
+        setBackgroundColor(Color.parseColor("#07110C"))
+        val header = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(12f))
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val titleCol = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleCol.addView(TextView(this@MainActivity).apply {
+            text = "Zeno Player"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+        })
+        titleCol.addView(TextView(this@MainActivity).apply {
+            text = "by Kaveen Thathsara"
+            textSize = 12f
+            setTextColor(Color.parseColor("#9BC4AD"))
+        })
+        val scanBtn = Button(this@MainActivity).apply {
+            id = View.generateViewId()
+            tag = "zeno_scan_btn"
+            text = "SCAN"
+            setTextColor(Color.WHITE)
+        }
+        header.addView(titleCol)
+        header.addView(scanBtn)
+        addView(header)
+
+        val scroll = ScrollView(this@MainActivity).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ).apply {
+                topMargin = dp(86f)
+                bottomMargin = dp(96f)
+                marginStart = dp(14f)
+                marginEnd = dp(14f)
+            }
+        }
+        val box = LinearLayout(this@MainActivity).apply {
+            tag = "zeno_fallback_folders"
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(box)
+        addView(scroll)
     }
 
     private fun applySafeHeaderInsets() {
@@ -128,20 +180,6 @@ class MainActivity : AppCompatActivity() {
         extrasPrefs.edit().putStringSet("pinned_folders", set.toSet()).apply()
     }
 
-    private fun applySavedLanguage(recreateIfNeeded: Boolean) {
-        val tag = extrasPrefs.getString("app_language", "system") ?: "system"
-        val locales = when (tag) {
-            "en" -> LocaleListCompat.forLanguageTags("en")
-            "si" -> LocaleListCompat.forLanguageTags("si")
-            else -> LocaleListCompat.getEmptyLocaleList()
-        }
-        val current = AppCompatDelegate.getApplicationLocales()
-        if (current.toLanguageTags() != locales.toLanguageTags()) {
-            AppCompatDelegate.setApplicationLocales(locales)
-            if (recreateIfNeeded && !isFinishing && !isDestroyed) recreate()
-        }
-    }
-
     private fun showFirstLaunchLanguageDialog() {
         if (isLanguageDialogShowing || isFinishing || isDestroyed) return
         isLanguageDialogShowing = true
@@ -154,9 +192,6 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = makeSettingsCardDrawable()
             setPadding(dp(18f), dp(16f), dp(18f), dp(16f))
-            alpha = 0f
-            scaleX = 0.92f
-            scaleY = 0.92f
         }
         card.addView(TextView(this).apply {
             text = "Choose Language / භාෂාව තෝරන්න"
@@ -203,17 +238,13 @@ class MainActivity : AppCompatActivity() {
                 dp(44f)
             ).apply { topMargin = dp(6f) }
             setOnClickListener {
-                val chosenTag = tags[selectedIdx]
                 extrasPrefs.edit()
-                    .putString("app_language", chosenTag)
+                    .putString("app_language", tags[selectedIdx])
                     .putBoolean("language_selected", true)
                     .apply()
                 isLanguageDialogShowing = false
                 runCatching { dialog?.dismiss() }
-                mainHandler.post {
-                    applySavedLanguage(recreateIfNeeded = true)
-                    ensureMediaPermissionAndScan()
-                }
+                ensureMediaPermissionAndScan()
             }
         })
 
@@ -225,27 +256,20 @@ class MainActivity : AppCompatActivity() {
                 setOnDismissListener { isLanguageDialogShowing = false }
                 runCatching { show() }
             }
-
-        card.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(220L)
-            .setInterpolator(OvershootInterpolator(1.04f))
-            .start()
     }
 
     private fun bindHeaderButtons() {
         val resIdScan = resources.getIdentifier("btnScan", "id", packageName)
-        if (resIdScan != 0) {
-            btnScan = findViewById<Button>(resIdScan)?.apply {
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
-                setOnClickListener {
-                    ensureMediaPermissionAndScan()
-                    Toast.makeText(this@MainActivity, "Scanning...", Toast.LENGTH_SHORT).show()
-                }
+        val scanFound: Button? = if (resIdScan != 0) findViewById(resIdScan) else null
+        btnScan = scanFound ?: window?.decorView?.findViewWithTag("zeno_scan_btn")
+
+        btnScan?.apply {
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
+            setOnClickListener {
+                ensureMediaPermissionAndScan()
+                Toast.makeText(this@MainActivity, "Scanning...", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -469,7 +493,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun showZenoSettingsDialog() {
         if (isFinishing || isDestroyed) return
-        isDismissingSettings = false
         val currentEngine = extrasPrefs.getString("engine_mode", "MEDIA3") ?: "MEDIA3"
         val currentBoost = extrasPrefs.getInt("sound_boost_percent", 100)
         val lockEnabled = extrasPrefs.getBoolean("app_lock_enabled", false)
@@ -483,10 +506,10 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             background = makeSettingsCardDrawable()
             setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
-            alpha = 0f; scaleX = 0.9f; scaleY = 0.9f; translationY = dp(22f).toFloat()
         }
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4f), dp(2f), dp(4f), dp(12f))
         }
         val gear = ImageView(this).apply {
@@ -495,43 +518,45 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(10f) }
         }
         val headerTitle = TextView(this).apply {
-            text = "Settings"; textSize = 20f; setTextColor(Color.WHITE)
+            text = "Settings"
+            textSize = 20f
+            setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeBtn = TextView(this).apply {
-            text = "✕"; textSize = 18f; setTextColor(Color.parseColor("#DCEAE2"))
+            text = "✕"
+            textSize = 18f
+            setTextColor(Color.parseColor("#DCEAE2"))
             setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
         }
-        header.addView(gear); header.addView(headerTitle); header.addView(closeBtn)
+        header.addView(gear)
+        header.addView(headerTitle)
+        header.addView(closeBtn)
         card.addView(header)
 
         var dialogRef: AlertDialog? = null
-        fun dismissWithAnim(afterAction: (() -> Unit)? = null) {
-            val dlg = dialogRef ?: return
-            if (isDismissingSettings) return
-            isDismissingSettings = true
-            card.animate().alpha(0f).scaleX(0.92f).scaleY(0.92f).translationY(dp(16f).toFloat())
-                .setDuration(180L).setInterpolator(AccelerateDecelerateInterpolator())
-                .withEndAction {
-                    runCatching { dlg.dismiss() }
-                    afterAction?.invoke()
-                }.start()
-        }
-        closeBtn.setOnClickListener { dismissWithAnim() }
+        closeBtn.setOnClickListener { runCatching { dialogRef?.dismiss() } }
 
         val rowsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val animatedRows = mutableListOf<View>()
         fun addDivider() {
             rowsContainer.addView(View(this).apply {
                 setBackgroundColor(Color.parseColor("#2A76E8A5"))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1f))
             })
         }
-        fun makeRow(iconRes: Int, title: String, subtitle: String, isSwitch: Boolean = false, switchChecked: Boolean = false, isDisabledInfo: Boolean = false, onClick: () -> Unit): View {
+        fun makeRow(
+            iconRes: Int,
+            title: String,
+            subtitle: String,
+            isSwitch: Boolean = false,
+            switchChecked: Boolean = false,
+            isDisabledInfo: Boolean = false,
+            onClick: () -> Unit
+        ): View {
             val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(6f), dp(11f), dp(6f), dp(11f))
-                alpha = 0f; translationX = dp(16f).toFloat()
             }
             val icon = ImageView(this).apply {
                 setImageResource(iconRes)
@@ -542,21 +567,35 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            col.addView(TextView(this).apply { text = title; textSize = 15f; setTextColor(if (isDisabledInfo) Color.parseColor("#F2B8B8") else Color.WHITE) })
-            col.addView(TextView(this).apply { text = subtitle; textSize = 12f; setTextColor(Color.parseColor("#A5C2B2")) })
-            row.addView(icon); row.addView(col)
+            col.addView(TextView(this).apply {
+                text = title
+                textSize = 15f
+                setTextColor(if (isDisabledInfo) Color.parseColor("#F2B8B8") else Color.WHITE)
+            })
+            col.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 12f
+                setTextColor(Color.parseColor("#A5C2B2"))
+            })
+            row.addView(icon)
+            row.addView(col)
             if (isSwitch) {
                 row.addView(SwitchCompat(this).apply {
                     isChecked = switchChecked
                     thumbTintList = ColorStateList.valueOf(Color.WHITE)
-                    trackTintList = ColorStateList.valueOf(if (switchChecked) Color.parseColor("#35C773") else Color.parseColor("#384B41"))
-                    setOnClickListener { dismissWithAnim { onClick() } }
+                    trackTintList = ColorStateList.valueOf(
+                        if (switchChecked) Color.parseColor("#35C773") else Color.parseColor("#384B41")
+                    )
+                    setOnClickListener { runCatching { dialogRef?.dismiss() }; onClick() }
                 })
             } else if (!isDisabledInfo) {
-                row.addView(TextView(this).apply { text = "›"; textSize = 22f; setTextColor(Color.parseColor("#B6CFC1")) })
+                row.addView(TextView(this).apply {
+                    text = "›"
+                    textSize = 22f
+                    setTextColor(Color.parseColor("#B6CFC1"))
+                })
             }
-            if (!isDisabledInfo) row.setOnClickListener { dismissWithAnim { onClick() } }
-            animatedRows.add(row)
+            if (!isDisabledInfo) row.setOnClickListener { runCatching { dialogRef?.dismiss() }; onClick() }
             return row
         }
 
@@ -583,10 +622,15 @@ class MainActivity : AppCompatActivity() {
         rowsContainer.addView(makeRow(android.R.drawable.ic_dialog_alert, "Not Supported in System Light", "Audio picker, VLC boost (>100%), SRT sync", isDisabledInfo = true) {})
 
         val bottomClose = Button(this).apply {
-            text = "✕"; textSize = 16f; setTextColor(Color.WHITE)
+            text = "✕"
+            textSize = 16f
+            setTextColor(Color.WHITE)
             background = makeSquircleDrawable(false)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42f)).apply { topMargin = dp(10f) }
-            setOnClickListener { dismissWithAnim() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(42f)
+            ).apply { topMargin = dp(10f) }
+            setOnClickListener { runCatching { dialogRef?.dismiss() } }
         }
         card.addView(ScrollView(this).apply { addView(rowsContainer) })
         card.addView(bottomClose)
@@ -594,11 +638,8 @@ class MainActivity : AppCompatActivity() {
         dialogRef = AlertDialog.Builder(this).setView(card).create().apply {
             window?.setBackgroundDrawableResource(android.R.color.transparent)
             setCanceledOnTouchOutside(true)
-            setOnCancelListener { isDismissingSettings = false }
             runCatching { show() }
         }
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(240L).setInterpolator(OvershootInterpolator(1.06f)).start()
-        animatedRows.forEachIndexed { i, r -> r.animate().alpha(1f).translationX(0f).setStartDelay(50L + i * 30L).setDuration(200L).start() }
     }
 
     private fun showLanguageDialog() {
@@ -607,7 +648,7 @@ class MainActivity : AppCompatActivity() {
         val checked = tags.indexOf(extrasPrefs.getString("app_language", "system")).coerceAtLeast(0)
         AlertDialog.Builder(this).setTitle("Select Language").setSingleChoiceItems(labels, checked) { d, w ->
             extrasPrefs.edit().putString("app_language", tags[w]).putBoolean("language_selected", true).apply()
-            applySavedLanguage(true); d.dismiss()
+            d.dismiss()
         }.setNegativeButton("Cancel", null).show()
     }
 
@@ -619,7 +660,8 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("App Lock PIN").setView(input).setPositiveButton("Save") { _, _ ->
             val pin = input.text.toString().trim()
             extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
-            isUnlockedThisSession = pin.isEmpty(); applyHeaderButtonStyles()
+            isUnlockedThisSession = pin.isEmpty()
+            applyHeaderButtonStyles()
         }.setNegativeButton("Cancel", null).show()
     }
 
@@ -627,8 +669,16 @@ class MainActivity : AppCompatActivity() {
         val cur = extrasPrefs.getBoolean("app_lock_enabled", false)
         val pin = extrasPrefs.getString("app_lock_pin", "") ?: ""
         if (!cur && pin.isEmpty()) { showSetPinDialog(); return }
-        if (cur) verifyPinOrBiometric { extrasPrefs.edit().putBoolean("app_lock_enabled", false).apply(); isUnlockedThisSession = true; applyHeaderButtonStyles() }
-        else { extrasPrefs.edit().putBoolean("app_lock_enabled", true).apply(); applyHeaderButtonStyles() }
+        if (cur) {
+            verifyPinOrBiometric {
+                extrasPrefs.edit().putBoolean("app_lock_enabled", false).apply()
+                isUnlockedThisSession = true
+                applyHeaderButtonStyles()
+            }
+        } else {
+            extrasPrefs.edit().putBoolean("app_lock_enabled", true).apply()
+            applyHeaderButtonStyles()
+        }
     }
 
     private fun enforceAppLockIfNeeded() {
@@ -638,18 +688,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun verifyPinOrBiometric(onSuccess: () -> Unit) {
-        val canBio = BiometricManager.from(this).canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        ) == BiometricManager.BIOMETRIC_SUCCESS
+        val canBio = runCatching {
+            BiometricManager.from(this).canAuthenticate(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            ) == BiometricManager.BIOMETRIC_SUCCESS
+        }.getOrDefault(false)
         if (!canBio) { showPinUnlockDialog(onSuccess); return }
         isPromptShowing = true
-        BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) { isPromptShowing = false; onSuccess() }
-            override fun onAuthenticationError(c: Int, s: CharSequence) { isPromptShowing = false; showPinUnlockDialog(onSuccess) }
-        }).authenticate(
-            BiometricPrompt.PromptInfo.Builder().setTitle("Zeno Player Locked").setSubtitle("Unlock to continue")
-                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
-        )
+        runCatching {
+            BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) { isPromptShowing = false; onSuccess() }
+                override fun onAuthenticationError(c: Int, s: CharSequence) { isPromptShowing = false; showPinUnlockDialog(onSuccess) }
+            }).authenticate(
+                BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Zeno Player Locked")
+                    .setSubtitle("Unlock to continue")
+                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    .build()
+            )
+        }.onFailure {
+            isPromptShowing = false
+            showPinUnlockDialog(onSuccess)
+        }
     }
 
     private fun showPinUnlockDialog(onSuccess: () -> Unit) {
@@ -664,7 +724,9 @@ class MainActivity : AppCompatActivity() {
     private fun showLatestExportDialog() {
         val latest = File(getExternalFilesDir(null) ?: filesDir, "exports").listFiles()?.maxByOrNull { it.lastModified() }
         if (latest == null) { Toast.makeText(this, "No exports yet", Toast.LENGTH_SHORT).show(); return }
-        AlertDialog.Builder(this).setTitle(latest.name).setMessage(runCatching { latest.readText() }.getOrDefault("")).setPositiveButton("OK", null).show()
+        AlertDialog.Builder(this).setTitle(latest.name)
+            .setMessage(runCatching { latest.readText() }.getOrDefault(""))
+            .setPositiveButton("OK", null).show()
     }
 
     private fun ensureMediaPermissionAndScan() {
