@@ -11,6 +11,7 @@ import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -171,13 +172,13 @@ object ZenoMainExtras {
 
     fun attachHeaderPillNextToScan(
         activity: Activity,
-        scanView: android.view.View?,
+        scanView: View?,
         onOpenSettings: () -> Unit,
         onToggleBattery: () -> Unit
     ): Pair<ImageButton?, ImageButton?> {
         val root = activity.window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
             ?: return null to null
-        root.findViewWithTag<android.view.View>("zeno_floating_actions")?.let { root.removeView(it) }
+        root.findViewWithTag<View>("zeno_floating_actions")?.let { root.removeView(it) }
 
         val btnSize = dp(activity, 40f)
         val gap = dp(activity, 8f)
@@ -318,7 +319,7 @@ object ZenoMainExtras {
             text = tr(activity, "Settings", "සැකසුම්")
             textSize = 20f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, dp(10f))
+            setPadding(0, 0, 0, dp(activity, 10f))
         })
 
         var dialog: AlertDialog? = null
@@ -327,7 +328,7 @@ object ZenoMainExtras {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(activity, 6f), dp(11f), dp(activity, 6f), dp(11f))
+                setPadding(dp(activity, 6f), dp(activity, 11f), dp(activity, 6f), dp(activity, 11f))
             }
             val col = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
