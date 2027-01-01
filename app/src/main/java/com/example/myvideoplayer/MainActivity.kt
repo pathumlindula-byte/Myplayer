@@ -463,7 +463,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun makePlayButtonDrawable(): LayerDrawable = makeGlass25DDrawable(true)
 
-    // Popup card only: ~15% less transparent than before; homescreen/window dim stays untouched
     private fun makeSettingsCardDrawable(): LayerDrawable {
         val radius = dp(24f).toFloat()
         val softHalo = GradientDrawable().apply {
@@ -895,7 +894,7 @@ class MainActivity : AppCompatActivity() {
         applyHeaderButtonStyles()
         Toast.makeText(
             this,
-            if (next) tr("Battery Saver ON", "Battery Saver සක්‍රියයි") else tr("Battery Saver OFF", "Battery Saver අක්‍රියයි"),
+            if (next) tr("Power Saving ON", "Power Saving සක්‍රියයි") else tr("Power Saving OFF", "Power Saving අක්‍රියයි"),
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -905,6 +904,7 @@ class MainActivity : AppCompatActivity() {
         val currentEngine = extrasPrefs.getString("engine_mode", "MEDIA3") ?: "MEDIA3"
         val currentBoost = extrasPrefs.getInt("sound_boost_percent", 100)
         val lockEnabled = extrasPrefs.getBoolean("app_lock_enabled", false)
+        val powerSavingEnabled = extrasPrefs.getBoolean("battery_saver_enabled", false)
         val langLabel = when (currentLang()) {
             "en" -> "English"
             "si" -> "සිංහල"
@@ -1012,6 +1012,16 @@ class MainActivity : AppCompatActivity() {
 
         rowsContainer.addView(
             makeRow(
+                android.R.drawable.ic_lock_idle_charging,
+                tr("Power Saving Brightness", "Power Saving Brightness"),
+                if (powerSavingEnabled) tr("ON (Dimmed)", "සක්‍රියයි") else tr("OFF", "අක්‍රියයි"),
+                true,
+                powerSavingEnabled
+            ) { toggleBatterySaver() }
+        )
+        addDivider()
+        rowsContainer.addView(
+            makeRow(
                 android.R.drawable.ic_lock_lock,
                 tr("Set / Change App Lock PIN", "App Lock PIN සකසන්න / වෙනස් කරන්න"),
                 tr("Protect your videos with a PIN", "වීඩියෝ PIN එකකින් ආරක්ෂා කරන්න")
@@ -1112,17 +1122,17 @@ class MainActivity : AppCompatActivity() {
             FeatureStatusItem(
                 "Audio Picker",
                 tr("Depends on PlayerActivity Media3 TrackSelector", "PlayerActivity Media3 TrackSelector මත රඳා පවතී"),
-                false
+                true
             ),
             FeatureStatusItem(
-                "VLC Sound Boost (>100%)",
-                tr("Requires VLC native library / LoudnessEnhancer", "VLC native library / LoudnessEnhancer අවශ්‍යයි"),
-                false
+                "Sound Boost (>100%)",
+                tr("Active via Media3 LoudnessEnhancer", "Media3 LoudnessEnhancer මගින් සක්‍රියයි"),
+                true
             ),
             FeatureStatusItem(
                 "SRT Subtitle Sync",
-                tr("Depends on PlayerActivity offset wiring", "PlayerActivity offset wiring මත රඳා පවතී"),
-                false
+                tr("Active via PlayerActivity offset wiring", "PlayerActivity offset wiring මගින් සක්‍රියයි"),
+                true
             ),
             FeatureStatusItem(
                 "Sinhala / Multi-Language UI",
@@ -1509,6 +1519,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Zeno Player Export Summary")
             appendLine("Engine: ${extrasPrefs.getString("engine_mode", "MEDIA3")}")
             appendLine("Sound Boost: ${extrasPrefs.getInt("sound_boost_percent", 100)}%")
+            appendLine("Battery Saver: ${extrasPrefs.getBoolean("battery_saver_enabled", false)}")
             appendLine("Folders: ${cachedFolders.size}")
             appendLine("Pinned: ${pinnedSet().joinToString()}")
         }
@@ -1918,141 +1929,4 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             thumbFrame.addView(thumbView)
-            thumbFrame.addView(durationBadge)
-
-            val titleTv = TextView(this).apply {
-                text = video.fileName
-                textSize = 13.5f
-                ellipsize = TextUtils.TruncateAt.END
-                setTextColor(Color.WHITE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    1f
-                ).apply {
-                    marginStart = dp(12f)
-                    marginEnd = dp(10f)
-                }
-            }
-
-            val playBtn = Button(this).apply {
-                text = tr("PLAY", "ප්ලේ")
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                clearTint(this)
-                background = makeGlass25DDrawable(true)
-                minWidth = 0
-                minimumWidth = 0
-                setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
-                setOnClickListener { openVideosInPlayer(folder, videos, idx) }
-            }
-            attachPressAnimation(playBtn)
-
-            card.setOnClickListener { openVideosInPlayer(folder, videos, idx) }
-
-            card.addView(thumbFrame)
-            card.addView(titleTv)
-            card.addView(playBtn)
-            listBox.addView(card)
-
-            loadVideoThumbnailAsync(video, thumbView, durationBadge)
-        }
-
-        scroll.addView(listBox)
-        screen.addView(scroll)
-
-        root.addView(screen)
-        window?.decorView?.findViewWithTag<View>("zeno_floating_actions")?.let { floating ->
-            root.bringChildToFront(floating)
-        }
-        screen.bringToFront()
-        fullScreenFolderView = screen
-
-        screen.alpha = 0f
-        screen.scaleX = 0.96f
-        screen.scaleY = 0.96f
-        screen.translationY = dp(24f).toFloat()
-        screen.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .translationY(0f)
-            .setDuration(240L)
-            .setInterpolator(DecelerateInterpolator(1.5f))
-            .withEndAction { animateListStagger(listBox) }
-            .start()
-    }
-
-    private fun closeFolderFullScreenImmediate() {
-        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
-        fullScreenFolderView?.let { v ->
-            v.animate().cancel()
-            root?.removeView(v)
-        }
-        fullScreenFolderView = null
-        activeFolderName = null
-    }
-
-    private fun closeFolderFullScreen() {
-        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
-        val view = fullScreenFolderView ?: run {
-            activeFolderName = null
-            return
-        }
-        fullScreenFolderView = null
-        activeFolderName = null
-        view.animate()
-            .alpha(0f)
-            .scaleX(0.96f)
-            .scaleY(0.96f)
-            .translationY(dp(18f).toFloat())
-            .setDuration(180L)
-            .setInterpolator(AccelerateDecelerateInterpolator())
-            .withEndAction { root?.removeView(view) }
-            .start()
-    }
-
-    private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
-        val safe = idx.coerceIn(0, videos.lastIndex)
-        val candidates = listOf(
-            "com.kaveenthsara.zenoplayer.PlayerActivity",
-            "$packageName.PlayerActivity",
-            "com.example.zenoplayer.PlayerActivity",
-            "com.example.myplayer.PlayerActivity"
-        )
-        val targetClass = candidates.firstNotNullOfOrNull { clsName ->
-            runCatching { Class.forName(clsName) }.getOrNull()
-        }
-
-        if (targetClass == null) {
-            Toast.makeText(
-                this,
-                tr("PlayerActivity package mismatch", "PlayerActivity package එක ගැලපෙන්නේ නෑ"),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-
-        val intent = Intent(this, targetClass).apply {
-            data = videos[safe].uri
-            putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
-            putExtra("video_index", safe)
-            putExtra("video_title", videos[safe].title)
-            putExtra("folder_name", folder)
-            putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
-            putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
-        }
-        runCatching {
-            startActivity(intent)
-            @Suppress("DEPRECATION")
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        }.onFailure {
-            Toast.makeText(this, tr("Unable to open player", "Player විවෘත කළ නොහැක"), Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
-}
+            thumb
