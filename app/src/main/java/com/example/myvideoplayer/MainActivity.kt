@@ -2,6 +2,7 @@ package com.kaveenthsara.zenoplayer
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
@@ -46,12 +47,24 @@ class MainActivity : AppCompatActivity() {
         const val MAGIC_MID = "#1B6B3E"
         const val STEEL = "#CBE5D6"
         const val SUBTEXT = "#B6D6C4"
+        const val TAG_PILL = "zeno_floating_actions"
+        const val TAG_BASE_TOP = "zeno_base_top_padding"
     }
 
-    private var btnScan: Button? = null
+    private data class VideoEntry(
+        val uri: Uri,
+        val title: String,
+        val folder: String
+    )
+
+    private var btnScan: View? = null
     private var btnSettingsView: ImageButton? = null
     private var btnBatteryView: ImageButton? = null
+
     private var cachedFolders: List<String> = emptyList()
+    private var cachedVideos: List<VideoEntry> = emptyList()
+    private var insetsAttached = false
+    private var activeDialog: AlertDialog? = null
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -60,36 +73,69 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        runCatching { setContentView(R.layout.activity_main) }
-
-        applyRootStatusBarPadding()
+        setContentView(R.layout.activity_main)
 
         btnScan = findViewById(resources.getIdentifier("btnScan", "id", packageName))
             ?: findViewById(resources.getIdentifier("btn_scan", "id", packageName))
+
+        applyRootStatusBarPadding()
 
         if (isBatterySaverEnabled(this)) {
             applyPowerSavingBrightness(this, true)
         }
 
-        btnScan?.setOnClickListener { refreshHeaderAndFolders() }
+        btnScan?.setOnClickListener {
+            refreshHeaderAndFolders()
+            if (cachedVideos.isNotEmpty()) {
+                launchPlayerSafe(
+                    folder = cachedVideos.first().folder,
+                    uris = cachedVideos.map { it.uri },
+                    titles = cachedVideos.map { it.title },
+                    idx = 0
+                )
+            } else {
+                Toast.makeText(
+                    this,
+                    tr(this, "No videos found", "Videos හමු නොවුණි"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
         attachHeaderPillNextToScan()
+        applyHeaderButtonStyles()
         ensureMediaPermissionAndLoad()
     }
 
     override fun onResume() {
         super.onResume()
         applyRootStatusBarPadding()
-        attachHeaderPillNextToScan()
+        repositionHeaderPill()
         applyHeaderButtonStyles()
         if (isBatterySaverEnabled(this)) {
             applyPowerSavingBrightness(this, true)
         }
     }
 
+    override fun onDestroy() {
+        activeDialog?.dismiss()
+        activeDialog = null
+        btnSettingsView = null
+        btnBatteryView = null
+        super.onDestroy()
+    }
+
     private fun applyRootStatusBarPadding() {
         val content = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
         val child = content.getChildAt(0) ?: return
-        val baseTop = child.tag as? Int ?: child.paddingTop.also { child.tag = it }
+        val baseTop = (child.getTag(TAG_BASE_TOP.hashCode()) as? Int) ?: child.paddingTop.also {
+            child.setTag(TAG_BASE_TOP.hashCode(), it)
+        }
+        if (insetsAttached) {
+            ViewCompat.requestApplyInsets(child)
+            return
+        }
+        insetsAttached = true
         ViewCompat.setOnApplyWindowInsetsListener(child) { v, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             v.setPadding(
@@ -98,6 +144,7 @@ class MainActivity : AppCompatActivity() {
                 v.paddingRight,
                 v.paddingBottom
             )
+            repositionHeaderPill()
             insets
         }
         ViewCompat.requestApplyInsets(child)
@@ -121,37 +168,57 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshHeaderAndFolders() {
         val folders = LinkedHashSet<String>()
+        val videos = ArrayList<VideoEntry>()
+
         runCatching {
-            val proj = arrayOf(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+            val proj = arrayOf(
+                MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.BUCKET_DISPLAY_NAME
+            )
             contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 proj,
                 null,
                 null,
-                null
+                "${MediaStore.Video.Media.DATE_ADDED} DESC"
             )?.use { cursor ->
-                val col = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
+                val idCol = cursor.getColumnIndex(MediaStore.Video.Media._ID)
+                val nameCol = cursor.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
+                val bucketCol = cursor.getColumnIndex(MediaStore.Video.Media.BUCKET_DISPLAY_NAME)
                 while (cursor.moveToNext()) {
-                    val bucket = if (col >= 0) cursor.getString(col) else null
-                    if (!bucket.isNullOrBlank()) folders.add(bucket)
+                    val id = if (idCol >= 0) cursor.getLong(idCol) else continue
+                    val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+                    val bucket = if (bucketCol >= 0) cursor.getString(bucketCol).orEmpty() else ""
+                    val title = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else "Video"
+                    if (bucket.isNotBlank()) folders.add(bucket)
+                    videos.add(
+                        VideoEntry(
+                            uri = uri,
+                            title = title.ifBlank { "Video" },
+                            folder = bucket.ifBlank { "Videos" }
+                        )
+                    )
                 }
             }
         }
+
         cachedFolders = folders.toList()
-        attachHeaderPillNextToScan()
+        cachedVideos = videos
+        repositionHeaderPill()
         applyHeaderButtonStyles()
     }
 
     private fun attachHeaderPillNextToScan() {
         val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
-        root.findViewWithTag<View>("zeno_floating_actions")?.let { root.removeView(it) }
+        root.findViewWithTag<View>(TAG_PILL)?.let { root.removeView(it) }
 
         val btnSize = dp(this, 36f)
         val gap = dp(this, 8f)
         val gearRes = resolveGearIconRes(this)
 
         val pill = LinearLayout(this).apply {
-            tag = "zeno_floating_actions"
+            tag = TAG_PILL
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = FrameLayout.LayoutParams((btnSize * 2) + gap, btnSize).apply {
@@ -169,6 +236,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply { marginEnd = gap }
             setOnClickListener { showSettingsDialog() }
         }
+
         val batteryBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_lock_idle_charging)
             setColorFilter(Color.parseColor(STEEL))
@@ -187,9 +255,22 @@ class MainActivity : AppCompatActivity() {
         btnSettingsView = settingsBtn
         btnBatteryView = batteryBtn
 
+        repositionHeaderPill()
+    }
+
+    private fun repositionHeaderPill() {
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val pill = root.findViewWithTag<View>(TAG_PILL) ?: run {
+            attachHeaderPillNextToScan()
+            return
+        }
         val target = btnScan ?: return
+        val btnSize = dp(this, 36f)
+
         target.post {
             if (isFinishing || isDestroyed) return@post
+            if (root.width <= 0 || target.height <= 0) return@post
+
             val rootLoc = IntArray(2)
             val scanLoc = IntArray(2)
             root.getLocationOnScreen(rootLoc)
@@ -198,8 +279,10 @@ class MainActivity : AppCompatActivity() {
             val lp = pill.layoutParams as? FrameLayout.LayoutParams ?: return@post
             lp.gravity = Gravity.TOP or Gravity.END
             lp.leftMargin = 0
-            lp.topMargin = (scanLoc[1] - rootLoc[1]) + target.height + dp(this, 8f)
-            lp.marginEnd = ((rootLoc[0] + root.width) - (scanLoc[0] + target.width)).coerceAtLeast(dp(this, 12f))
+            lp.topMargin = ((scanLoc[1] - rootLoc[1]) + target.height + dp(this, 8f))
+                .coerceAtLeast(dp(this, 8f))
+            lp.marginEnd = ((rootLoc[0] + root.width) - (scanLoc[0] + target.width))
+                .coerceIn(dp(this, 12f), (root.width - lp.width - dp(this, 12f)).coerceAtLeast(dp(this, 12f)))
             pill.layoutParams = lp
             pill.bringToFront()
         }
@@ -247,6 +330,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra("sound_boost_percent", boost)
                 putExtra("battery_saver_enabled", saver)
             }
+            if (packageManager.resolveActivity(intent, 0) == null) continue
             val started = runCatching {
                 startActivity(intent)
                 @Suppress("DEPRECATION")
@@ -273,6 +357,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSettingsDialog() {
         if (isFinishing || isDestroyed) return
+        activeDialog?.dismiss()
+
         val p = prefs(this)
         val currentEngine = p.getString("engine_mode", "MEDIA3") ?: "MEDIA3"
         val currentBoost = p.getInt("sound_boost_percent", 100)
@@ -405,12 +491,16 @@ class MainActivity : AppCompatActivity() {
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
             window?.setBackgroundDrawableResource(android.R.color.transparent)
+            setOnDismissListener { if (activeDialog === this) activeDialog = null }
             runCatching { show() }
         }
+        activeDialog = dialog
     }
 
     private fun showSetPinDialog() {
         if (isFinishing || isDestroyed) return
+        activeDialog?.dismiss()
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardDrawable(this@MainActivity)
@@ -448,8 +538,10 @@ class MainActivity : AppCompatActivity() {
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
             window?.setBackgroundDrawableResource(android.R.color.transparent)
+            setOnDismissListener { if (activeDialog === this) activeDialog = null }
             runCatching { show() }
         }
+        activeDialog = dialog
     }
 
     private fun prefs(context: Context): SharedPreferences =
