@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
         const val DOOM_STEEL = "#CBE5D6"
         const val DOOM_SUBTEXT = "#B6D6C4"
         const val DOOM_WARN_TEXT = "#FFC2C2"
+        const val DOOM_OK_TEXT = "#9EFFC8"
     }
 
     private val extrasPrefs by lazy { getSharedPreferences("zeno_player_extras", MODE_PRIVATE) }
@@ -233,6 +234,34 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
+    private fun dismissDialogAnimated(dialog: AlertDialog?, card: View, onAfterDismiss: (() -> Unit)? = null) {
+        val dlg = dialog ?: run {
+            onAfterDismiss?.invoke()
+            return
+        }
+        if (!dlg.isShowing) {
+            onAfterDismiss?.invoke()
+            return
+        }
+        card.animate().cancel()
+        card.animate()
+            .alpha(0f)
+            .scaleX(0.90f)
+            .scaleY(0.90f)
+            .translationY(dp(14f).toFloat())
+            .setDuration(170L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction {
+                runCatching { dlg.dismiss() }
+                card.alpha = 1f
+                card.scaleX = 1f
+                card.scaleY = 1f
+                card.translationY = 0f
+                onAfterDismiss?.invoke()
+            }
+            .start()
+    }
+
     private fun currentLang(): String = extrasPrefs.getString("app_language", "system") ?: "system"
 
     private fun tr(en: String, si: String): String =
@@ -264,6 +293,19 @@ class MainActivity : AppCompatActivity() {
     private fun showAnimatedDialog(dialog: AlertDialog, card: View) {
         runCatching { dialog.show() }
         animateDialogCard(card)
+    }
+
+    private fun resolveGearIconRes(): Int {
+        val candidates = listOf(
+            "ic_menu_manage",
+            "ic_settings",
+            "baseline_settings_24"
+        )
+        for (name in candidates) {
+            val drId = resources.getIdentifier(name, "drawable", packageName)
+            if (drId != 0) return drId
+        }
+        return android.R.drawable.ic_menu_preferences
     }
 
     private fun buildFallbackRootLayout(): FrameLayout = FrameLayout(this).apply {
@@ -539,8 +581,9 @@ class MainActivity : AppCompatActivity() {
                     .apply()
                 applyAppLanguage(chosen)
                 isLanguageDialogShowing = false
-                runCatching { dialog?.dismiss() }
-                ensureMediaPermissionAndScan()
+                dismissDialogAnimated(dialog, card) {
+                    ensureMediaPermissionAndScan()
+                }
             }
         })
 
@@ -564,7 +607,7 @@ class MainActivity : AppCompatActivity() {
             minimumWidth = 0
             maxLines = 1
             text = tr("SCAN", "ස්කෑන්")
-            setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+            setPadding(dp(14f), dp(8f), dp(14f), dp(8f))
             setOnClickListener {
                 ensureMediaPermissionAndScan()
                 Toast.makeText(this@MainActivity, tr("Scanning...", "ස්කෑන් වෙමින්..."), Toast.LENGTH_SHORT).show()
@@ -573,8 +616,11 @@ class MainActivity : AppCompatActivity() {
 
         val resIdSettings = resources.getIdentifier("btnSettings", "id", packageName)
         val resIdBattery = resources.getIdentifier("btnBatterySaver", "id", packageName)
+        val gearRes = resolveGearIconRes()
+
         if (resIdSettings != 0) {
             btnSettingsView = findViewById<View>(resIdSettings)?.apply {
+                if (this is ImageButton) setImageResource(gearRes)
                 setOnClickListener { showZenoSettingsDialog() }
             }
         }
@@ -584,10 +630,62 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (btnSettingsView != null && btnBatteryView != null) return
-
         val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
-        if (root.findViewWithTag<View>("zeno_floating_actions") != null) return
+        root.findViewWithTag<View>("zeno_floating_actions")?.let { root.removeView(it) }
+
+        val scanParent = btnScan?.parent as? ViewGroup
+        val canAttachToScanRow = scanParent is LinearLayout &&
+            scanParent.orientation == LinearLayout.HORIZONTAL &&
+            btnScan != null
+
+        if (canAttachToScanRow && scanParent != null) {
+            val scanIdx = scanParent.indexOfChild(btnScan).coerceAtLeast(0)
+            val settingsBtn = (btnSettingsView as? ImageButton) ?: ImageButton(this).apply {
+                contentDescription = "Settings"
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            settingsBtn.setImageResource(gearRes)
+            settingsBtn.setColorFilter(Color.parseColor(DOOM_STEEL))
+            settingsBtn.layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply {
+                marginEnd = dp(8f)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            settingsBtn.setOnClickListener { showZenoSettingsDialog() }
+
+            val batteryBtn = (btnBatteryView as? ImageButton) ?: ImageButton(this).apply {
+                contentDescription = "Battery Saver"
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            batteryBtn.setImageResource(android.R.drawable.ic_lock_idle_charging)
+            batteryBtn.setColorFilter(Color.parseColor(DOOM_STEEL))
+            batteryBtn.layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply {
+                marginEnd = dp(8f)
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            batteryBtn.setOnClickListener { toggleBatterySaver() }
+
+            (settingsBtn.parent as? ViewGroup)?.removeView(settingsBtn)
+            (batteryBtn.parent as? ViewGroup)?.removeView(batteryBtn)
+
+            scanParent.addView(settingsBtn, scanIdx)
+            scanParent.addView(batteryBtn, scanIdx + 1)
+
+            btnSettingsView = settingsBtn
+            btnBatteryView = batteryBtn
+            return
+        }
+
+        val rootLocation = IntArray(2)
+        val scanLocation = IntArray(2)
+        root.getLocationOnScreen(rootLocation)
+        btnScan?.getLocationOnScreen(scanLocation)
+        val scanHeight = btnScan?.height?.takeIf { it > 0 } ?: dp(42f)
+        val scanWidth = btnScan?.width?.takeIf { it > 0 } ?: dp(84f)
+        val topOffset = if (scanLocation[1] > 0) {
+            (scanLocation[1] - rootLocation[1]) + ((scanHeight - dp(42f)) / 2)
+        } else {
+            dp(54f)
+        }
 
         val pill = LinearLayout(this).apply {
             tag = "zeno_floating_actions"
@@ -598,14 +696,15 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                setMargins(0, dp(46f), dp(104f), 0)
+                setMargins(0, topOffset.coerceAtLeast(dp(12f)), scanWidth + dp(22f), 0)
             }
         }
 
         val settingsBtn = ImageButton(this).apply {
-            setImageResource(android.R.drawable.ic_menu_preferences)
+            setImageResource(gearRes)
             setColorFilter(Color.parseColor(DOOM_STEEL))
             contentDescription = "Settings"
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
             setOnClickListener { showZenoSettingsDialog() }
         }
@@ -613,18 +712,16 @@ class MainActivity : AppCompatActivity() {
             setImageResource(android.R.drawable.ic_lock_idle_charging)
             setColorFilter(Color.parseColor(DOOM_STEEL))
             contentDescription = "Battery Saver"
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
             setOnClickListener { toggleBatterySaver() }
         }
 
-        if (btnSettingsView == null) {
-            pill.addView(settingsBtn)
-            btnSettingsView = settingsBtn
-        }
-        if (btnBatteryView == null) {
-            pill.addView(batteryBtn)
-            btnBatteryView = batteryBtn
-        }
+        pill.addView(settingsBtn)
+        pill.addView(batteryBtn)
+        btnSettingsView = settingsBtn
+        btnBatteryView = batteryBtn
+
         root.addView(pill)
         pill.bringToFront()
     }
@@ -827,7 +924,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(4f), dp(2f), dp(4f), dp(12f))
         }
         val gear = ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_menu_preferences)
+            setImageResource(resolveGearIconRes())
             setColorFilter(Color.parseColor(DOOM_STEEL))
             layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)).apply { marginEnd = dp(10f) }
         }
@@ -849,7 +946,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(header)
 
         var dialogRef: AlertDialog? = null
-        closeBtn.setOnClickListener { runCatching { dialogRef?.dismiss() } }
+        closeBtn.setOnClickListener { dismissDialogAnimated(dialogRef, card) }
 
         val rowsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun addDivider() {
@@ -900,7 +997,7 @@ class MainActivity : AppCompatActivity() {
                     trackTintList = ColorStateList.valueOf(
                         if (switchChecked) Color.parseColor(DOOM_MAGIC_MID) else Color.parseColor("#3E5448")
                     )
-                    setOnClickListener { runCatching { dialogRef?.dismiss() }; onClick() }
+                    setOnClickListener { dismissDialogAnimated(dialogRef, card) { onClick() } }
                 })
             } else {
                 row.addView(TextView(this).apply {
@@ -909,7 +1006,7 @@ class MainActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor(DOOM_STEEL))
                 })
             }
-            row.setOnClickListener { runCatching { dialogRef?.dismiss() }; onClick() }
+            row.setOnClickListener { dismissDialogAnimated(dialogRef, card) { onClick() } }
             return row
         }
 
@@ -974,8 +1071,8 @@ class MainActivity : AppCompatActivity() {
         rowsContainer.addView(
             makeRow(
                 android.R.drawable.ic_dialog_alert,
-                tr("Not Supported in System Light", "System Light හි සහාය නොදක්වයි"),
-                tr("Tap to view vertical list", "ලැයිස්තුව බලන්න tap කරන්න"),
+                tr("Feature Compatibility & Notes", "Feature Status & Notes"),
+                tr("Tap to view status list", "තත්ත්ව ලැයිස්තුව බලන්න"),
                 isDisabledInfo = true
             ) { showUnsupportedFeaturesVerticalList() }
         )
@@ -990,7 +1087,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(42f)
             ).apply { topMargin = dp(10f) }
-            setOnClickListener { runCatching { dialogRef?.dismiss() } }
+            setOnClickListener { dismissDialogAnimated(dialogRef, card) }
         }
         card.addView(ScrollView(this).apply { addView(rowsContainer) })
         card.addView(bottomClose)
@@ -1002,16 +1099,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private data class FeatureStatusItem(
+        val title: String,
+        val note: String,
+        val supported: Boolean
+    )
+
     private fun showUnsupportedFeaturesVerticalList() {
         if (isFinishing || isDestroyed) return
 
         val items = listOf(
-            "Audio Picker" to "PlayerActivity Media3 TrackSelector attach කරන්න ඕනේ",
-            "VLC Sound Boost (>100%)" to "PlayerActivity LoudnessEnhancer/VLC boost wire කරන්න ඕනේ",
-            "SRT Subtitle Sync" to "PlayerActivity subtitle offset delay wire කරන්න ඕනේ",
-            "Sinhala / Multi-Language UI" to "MainActivity dialogs/labels tr() හරහා update කළා",
-            "Folder-Only Pinning" to "Folders long-press කරලා pin/unpin කරන්න පුළුවන්",
-            "Export History Viewer" to "Exports නැත්නම් sample log export කරන්න පුළුවන්"
+            FeatureStatusItem(
+                "Audio Picker",
+                tr("Depends on PlayerActivity Media3 TrackSelector", "PlayerActivity Media3 TrackSelector මත රඳා පවතී"),
+                false
+            ),
+            FeatureStatusItem(
+                "VLC Sound Boost (>100%)",
+                tr("Requires VLC native library / LoudnessEnhancer", "VLC native library / LoudnessEnhancer අවශ්‍යයි"),
+                false
+            ),
+            FeatureStatusItem(
+                "SRT Subtitle Sync",
+                tr("Depends on PlayerActivity offset wiring", "PlayerActivity offset wiring මත රඳා පවතී"),
+                false
+            ),
+            FeatureStatusItem(
+                "Sinhala / Multi-Language UI",
+                tr("Active in MainActivity via tr()", "MainActivity හි tr() මගින් සක්‍රියයි"),
+                true
+            ),
+            FeatureStatusItem(
+                "Folder-Only Pinning",
+                tr("Active via long-press selection bar", "Long-press කර pin/unpin කළ හැක"),
+                true
+            ),
+            FeatureStatusItem(
+                "Export History Viewer",
+                tr("Active (creates snapshot log if empty)", "සක්‍රියයි (නැත්නම් log සාදයි)"),
+                true
+            )
         )
 
         val rootCard = LinearLayout(this).apply {
@@ -1021,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         rootCard.addView(TextView(this).apply {
-            text = tr("Unsupported / Not Working Features", "සහාය නොදක්වන / ක්‍රියා නොකරන අංග")
+            text = tr("Feature Status & Notes", "අංගවල තත්ත්වය")
             textSize = 18f
             setTextColor(Color.WHITE)
             setPadding(0, 0, 0, dp(10f))
@@ -1038,23 +1165,24 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        items.forEachIndexed { index, (feature, reason) ->
+        items.forEachIndexed { index, item ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                background = makeSquircleDrawable(active = false)
+                background = makeSquircleDrawable(active = item.supported)
                 setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8f) }
             }
+            val badge = if (item.supported) "✓ " else "✕ "
             row.addView(TextView(this).apply {
-                text = "${index + 1}. $feature"
+                text = "${index + 1}. $badge${item.title}"
                 textSize = 14.5f
-                setTextColor(Color.parseColor(DOOM_WARN_TEXT))
+                setTextColor(Color.parseColor(if (item.supported) DOOM_OK_TEXT else DOOM_WARN_TEXT))
             })
             row.addView(TextView(this).apply {
-                text = reason
+                text = item.note
                 textSize = 12f
                 setTextColor(Color.parseColor(DOOM_SUBTEXT))
                 setPadding(0, dp(2f), 0, 0)
@@ -1075,7 +1203,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(44f)
             ).apply { topMargin = dp(10f) }
-            setOnClickListener { runCatching { dialog?.dismiss() } }
+            setOnClickListener { dismissDialogAnimated(dialog, rootCard) }
         })
 
         dialog = AlertDialog.Builder(this)
@@ -1162,7 +1290,7 @@ class MainActivity : AppCompatActivity() {
             clearTint(this)
             background = makeGlass25DDrawable(false)
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
-            setOnClickListener { runCatching { dialog?.dismiss() } }
+            setOnClickListener { dismissDialogAnimated(dialog, card) }
         })
         btnRow.addView(Button(this).apply {
             text = tr("APPLY", "යොදන්න")
@@ -1174,7 +1302,7 @@ class MainActivity : AppCompatActivity() {
                 val chosen = tags[selectedIdx]
                 extrasPrefs.edit().putString("app_language", chosen).putBoolean("language_selected", true).apply()
                 applyAppLanguage(chosen)
-                runCatching { dialog?.dismiss() }
+                dismissDialogAnimated(dialog, card)
             }
         })
         card.addView(btnRow)
@@ -1221,7 +1349,7 @@ class MainActivity : AppCompatActivity() {
             clearTint(this)
             background = makeGlass25DDrawable(false)
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
-            setOnClickListener { runCatching { dialog?.dismiss() } }
+            setOnClickListener { dismissDialogAnimated(dialog, card) }
         })
         row.addView(Button(this).apply {
             text = tr("SAVE", "සුරකින්න")
@@ -1234,7 +1362,7 @@ class MainActivity : AppCompatActivity() {
                 extrasPrefs.edit().putString("app_lock_pin", pin).putBoolean("app_lock_enabled", pin.isNotEmpty()).apply()
                 isUnlockedThisSession = pin.isEmpty()
                 applyHeaderButtonStyles()
-                runCatching { dialog?.dismiss() }
+                dismissDialogAnimated(dialog, card)
             }
         })
         card.addView(row)
@@ -1345,8 +1473,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
             setOnClickListener {
                 isPinDialogShowing = false
-                runCatching { dialog?.dismiss() }
-                finishAffinity()
+                dismissDialogAnimated(dialog, card) { finishAffinity() }
             }
         })
         row.addView(Button(this).apply {
@@ -1358,8 +1485,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 if (input.text.toString().trim() == saved) {
                     isPinDialogShowing = false
-                    runCatching { dialog?.dismiss() }
-                    onSuccess()
+                    dismissDialogAnimated(dialog, card) { onSuccess() }
                 } else {
                     Toast.makeText(this@MainActivity, tr("Wrong PIN", "වැරදි PIN"), Toast.LENGTH_SHORT).show()
                     input.text?.clear()
@@ -1422,7 +1548,7 @@ class MainActivity : AppCompatActivity() {
                 clearTint(this)
                 background = makeGlass25DDrawable(false)
                 layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f).apply { marginEnd = dp(8f) }
-                setOnClickListener { runCatching { dialog?.dismiss() } }
+                setOnClickListener { dismissDialogAnimated(dialog, card) }
             })
             row.addView(Button(this).apply {
                 text = tr("EXPORT LOG", "LOG සාදන්න")
@@ -1432,8 +1558,7 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, dp(44f), 1f)
                 setOnClickListener {
                     createSampleExportLog()
-                    runCatching { dialog?.dismiss() }
-                    showLatestExportDialog()
+                    dismissDialogAnimated(dialog, card) { showLatestExportDialog() }
                 }
             })
             card.addView(row)
@@ -1470,7 +1595,7 @@ class MainActivity : AppCompatActivity() {
             clearTint(this)
             background = makeGlass25DDrawable(true)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44f)).apply { topMargin = dp(10f) }
-            setOnClickListener { runCatching { dialog?.dismiss() } }
+            setOnClickListener { dismissDialogAnimated(dialog, card) }
         })
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
             styleDialogWindow(this, 0.24f)
@@ -1894,18 +2019,24 @@ class MainActivity : AppCompatActivity() {
         val safe = idx.coerceIn(0, videos.lastIndex)
         val candidates = listOf(
             "com.kaveenthsara.zenoplayer.PlayerActivity",
+            "$packageName.PlayerActivity",
             "com.example.zenoplayer.PlayerActivity",
-            "$packageName.PlayerActivity"
+            "com.example.myplayer.PlayerActivity"
         )
         val targetClass = candidates.firstNotNullOfOrNull { clsName ->
             runCatching { Class.forName(clsName) }.getOrNull()
         }
 
-        val intent = if (targetClass != null) {
-            Intent(this, targetClass)
-        } else {
-            Intent(Intent.ACTION_VIEW).apply { setDataAndType(videos[safe].uri, "video/*") }
-        }.apply {
+        if (targetClass == null) {
+            Toast.makeText(
+                this,
+                tr("PlayerActivity package mismatch", "PlayerActivity package එක ගැලපෙන්නේ නෑ"),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val intent = Intent(this, targetClass).apply {
             data = videos[safe].uri
             putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
             putExtra("video_index", safe)
