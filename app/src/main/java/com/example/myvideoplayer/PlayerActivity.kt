@@ -1713,4 +1713,79 @@ class PlayerActivity : AppCompatActivity() {
         val dimBg = ColorStateList.valueOf(Color.parseColor("#3359FFAE"))
 
         btnHw.backgroundTintList = if (isHw) activeBg else dimBg
-        btnSw.backgroundTintList = if (!is
+        btnSw.backgroundTintList = if (!isHw) activeBg else dimBg
+
+        btnHw.setTextColor(if (isHw) Color.BLACK else Color.parseColor("#59FFAE"))
+        btnSw.setTextColor(if (!isHw) Color.BLACK else Color.parseColor("#59FFAE"))
+    }
+
+    private fun toggleControls() {
+        setControlsVisible(!controlsVisible)
+    }
+
+    private fun setControlsVisible(visible: Boolean) {
+        controlsVisible = visible
+        animateControlsVisibility(visible)
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        if (visible && !isLocked) {
+            scheduleHideControls()
+        }
+    }
+
+    private fun scheduleHideControls() {
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        if (!isLocked) {
+            hideControlsHandler.postDelayed(hideControlsRunnable, 4000L)
+        }
+    }
+
+    private fun showCenterFeedback(message: String) {
+        animateFeedbackPop(message)
+    }
+
+    private fun updateProgress() {
+        if (isSeeking) return
+        val pos = currentPositionMs().coerceAtLeast(0L)
+        seekBar.progress = pos.toInt()
+        tvCurrentTime.text = formatTime(pos)
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        return String.format(Locale.US, "%02d:%02d", min, sec)
+    }
+
+    private fun hideSystemBars() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, playerRoot).let { controller ->
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
+        exoPlayer?.pause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        hideControlsHandler.removeCallbacks(hideControlsRunnable)
+        progressHandler.removeCallbacks(progressRunnable)
+        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
+        unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
+        releaseAllEngines()
+        systemVideoView = null
+    }
+
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
+}
