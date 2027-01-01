@@ -154,7 +154,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    // --- Animation Helpers ---
     private fun animateRootEntrance() {
         val contentRoot = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
         val firstChild = contentRoot.getChildAt(0) ?: return
@@ -422,25 +421,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun makePlayButtonDrawable(): LayerDrawable = makeGlass25DDrawable(true)
 
+    // Popup card only: ~15% less transparent than before; homescreen/window dim stays untouched
     private fun makeSettingsCardDrawable(): LayerDrawable {
         val radius = dp(24f).toFloat()
         val softHalo = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radius
-            setStroke(dp(4f), Color.parseColor("#8845E388"))
+            setStroke(dp(4f), Color.parseColor("#A645E388"))
             setColor(Color.TRANSPARENT)
         }
         val body = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(
-                Color.parseColor("#AD0C331D"),
-                Color.parseColor("#B6071E11"),
-                Color.parseColor("#BF04120A")
+                Color.parseColor("#D30C331D"),
+                Color.parseColor("#DC071E11"),
+                Color.parseColor("#E504120A")
             )
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(22f).toFloat()
-            setStroke(dp(1.5f), Color.parseColor("#E07AF5AE"))
+            setStroke(dp(1.5f), Color.parseColor("#F07AF5AE"))
         }
         return LayerDrawable(arrayOf(softHalo, body)).apply {
             setLayerInset(1, dp(2f), dp(2f), dp(2f), dp(2f))
