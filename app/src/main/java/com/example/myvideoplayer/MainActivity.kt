@@ -21,8 +21,12 @@ import android.text.TextUtils
 import android.util.LruCache
 import android.util.Size
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -122,7 +126,9 @@ class MainActivity : AppCompatActivity() {
         runCatching { bindHeaderButtons() }
         runCatching { setupPinActionBar() }
         runCatching { applyHeaderButtonStyles() }
+        runCatching { attachHeaderPressAnimations() }
         runCatching { applyAppLanguage(currentLang()) }
+        runCatching { animateRootEntrance() }
 
         if (!extrasPrefs.getBoolean("language_selected", false)) {
             mainHandler.post { showFirstLaunchLanguageDialog() }
@@ -146,6 +152,86 @@ class MainActivity : AppCompatActivity() {
         mainHandler.removeCallbacksAndMessages(null)
         thumbExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    // --- Animation Helpers ---
+    private fun animateRootEntrance() {
+        val contentRoot = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val firstChild = contentRoot.getChildAt(0) ?: return
+        firstChild.alpha = 0f
+        firstChild.translationY = dp(18f).toFloat()
+        firstChild.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(300L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .start()
+    }
+
+    private fun animatePressSpring(view: View) {
+        view.animate().cancel()
+        view.animate()
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .setDuration(75L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction {
+                view.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .setDuration(210L)
+                    .setInterpolator(OvershootInterpolator(1.8f))
+                    .start()
+            }
+            .start()
+    }
+
+    private fun attachPressAnimation(view: View) {
+        view.setOnTouchListener { v, event ->
+            if (event.action == MotionEvent.ACTION_DOWN) {
+                animatePressSpring(v)
+            }
+            false
+        }
+    }
+
+    private fun attachHeaderPressAnimations() {
+        listOfNotNull(btnScan, btnSettingsView, btnBatteryView).forEach { attachPressAnimation(it) }
+    }
+
+    private fun animateListStagger(container: ViewGroup) {
+        for (i in 0 until container.childCount) {
+            val child = container.getChildAt(i)
+            child.animate().cancel()
+            child.alpha = 0f
+            child.translationY = dp(22f).toFloat()
+            child.scaleX = 0.97f
+            child.scaleY = 0.97f
+            child.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setStartDelay((i * 32L).coerceAtMost(280L))
+                .setDuration(250L)
+                .setInterpolator(DecelerateInterpolator(1.4f))
+                .start()
+        }
+    }
+
+    private fun animateDialogCard(card: View) {
+        card.alpha = 0f
+        card.scaleX = 0.88f
+        card.scaleY = 0.88f
+        card.translationY = dp(16f).toFloat()
+        card.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(OvershootInterpolator(1.25f))
+            .start()
     }
 
     private fun currentLang(): String = extrasPrefs.getString("app_language", "system") ?: "system"
@@ -174,6 +260,11 @@ class MainActivity : AppCompatActivity() {
             setDimAmount(dim)
             clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
         }
+    }
+
+    private fun showAnimatedDialog(dialog: AlertDialog, card: View) {
+        runCatching { dialog.show() }
+        animateDialogCard(card)
     }
 
     private fun buildFallbackRootLayout(): FrameLayout = FrameLayout(this).apply {
@@ -270,7 +361,6 @@ class MainActivity : AppCompatActivity() {
         extrasPrefs.edit().putStringSet("pinned_folders", set.toSet()).apply()
     }
 
-    // Transparent Doom magic green buttons
     private fun makeGlass25DDrawable(active: Boolean): LayerDrawable {
         val radius = dp(16f).toFloat()
         val glowOuter = GradientDrawable().apply {
@@ -312,7 +402,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Transparent Doom magic green folder/list cards (wallpaper shows through clearly)
     private fun makeSquircleDrawable(active: Boolean): GradientDrawable = GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
         if (active) intArrayOf(
@@ -333,7 +422,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun makePlayButtonDrawable(): LayerDrawable = makeGlass25DDrawable(true)
 
-    // Translucent Doom magic green popup card (slightly more transparent than 290095.jpg)
     private fun makeSettingsCardDrawable(): LayerDrawable {
         val radius = dp(24f).toFloat()
         val softHalo = GradientDrawable().apply {
@@ -420,6 +508,7 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8f) }
                 setOnClickListener {
+                    animatePressSpring(this)
                     selectedIdx = idx
                     refreshOptions()
                 }
@@ -442,6 +531,7 @@ class MainActivity : AppCompatActivity() {
                 dp(46f)
             ).apply { topMargin = dp(10f) }
             setOnClickListener {
+                animatePressSpring(this)
                 val chosen = tags[selectedIdx]
                 extrasPrefs.edit()
                     .putString("app_language", chosen)
@@ -460,7 +550,7 @@ class MainActivity : AppCompatActivity() {
             .create().apply {
                 styleDialogWindow(this, 0.24f)
                 setOnDismissListener { isLanguageDialogShowing = false }
-                runCatching { show() }
+                showAnimatedDialog(this, card)
             }
     }
 
@@ -609,6 +699,7 @@ class MainActivity : AppCompatActivity() {
             minimumWidth = 0
             setPadding(dp(14f), dp(6f), dp(14f), dp(6f))
             setOnClickListener {
+                animatePressSpring(this)
                 val pinned = pinnedSet()
                 val allPinned = selectedFolders.isNotEmpty() && pinned.containsAll(selectedFolders)
                 if (allPinned) pinned.removeAll(selectedFolders) else pinned.addAll(selectedFolders)
@@ -631,6 +722,7 @@ class MainActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { marginStart = dp(8f) }
             setOnClickListener {
+                animatePressSpring(this)
                 exitSelectionMode()
                 renderFolders()
             }
@@ -654,7 +746,10 @@ class MainActivity : AppCompatActivity() {
     private fun exitSelectionMode() {
         selectionMode = false
         selectedFolders.clear()
-        pinActionBar?.visibility = View.GONE
+        pinActionBar?.animate()?.alpha(0f)?.setDuration(140L)?.withEndAction {
+            pinActionBar?.visibility = View.GONE
+            pinActionBar?.alpha = 1f
+        }?.start()
     }
 
     private fun updatePinActionBar() {
@@ -663,7 +758,17 @@ class MainActivity : AppCompatActivity() {
             bar.visibility = View.GONE
             return
         }
-        bar.visibility = View.VISIBLE
+        if (bar.visibility != View.VISIBLE) {
+            bar.visibility = View.VISIBLE
+            bar.alpha = 0f
+            bar.translationY = -dp(12f).toFloat()
+            bar.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(200L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
         bar.bringToFront()
         bar.findViewWithTag<TextView>("pin_count")?.text =
             tr("${selectedFolders.size} folders selected", "${selectedFolders.size} ෆෝල්ඩර තෝරා ඇත")
@@ -893,7 +998,7 @@ class MainActivity : AppCompatActivity() {
         dialogRef = AlertDialog.Builder(this).setView(card).create().apply {
             styleDialogWindow(this, 0.24f)
             setCanceledOnTouchOutside(true)
-            runCatching { show() }
+            showAnimatedDialog(this, card)
         }
     }
 
@@ -977,7 +1082,7 @@ class MainActivity : AppCompatActivity() {
             .setView(rootCard)
             .create().apply {
                 styleDialogWindow(this, 0.24f)
-                runCatching { show() }
+                showAnimatedDialog(this, rootCard)
             }
     }
 
@@ -1034,7 +1139,7 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8f) }
-                setOnClickListener { selectedIdx = i; refresh() }
+                setOnClickListener { animatePressSpring(this); selectedIdx = i; refresh() }
             }
             views.add(tv)
             box.addView(tv)
@@ -1076,7 +1181,7 @@ class MainActivity : AppCompatActivity() {
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
             styleDialogWindow(this, 0.24f)
-            runCatching { show() }
+            showAnimatedDialog(this, card)
         }
     }
 
@@ -1136,7 +1241,7 @@ class MainActivity : AppCompatActivity() {
 
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
             styleDialogWindow(this, 0.24f)
-            runCatching { show() }
+            showAnimatedDialog(this, card)
         }
     }
 
@@ -1266,7 +1371,7 @@ class MainActivity : AppCompatActivity() {
         dialog = AlertDialog.Builder(this).setView(card).setCancelable(false).create().apply {
             styleDialogWindow(this, 0.24f)
             setOnDismissListener { isPinDialogShowing = false }
-            runCatching { show() }
+            showAnimatedDialog(this, card)
         }
     }
 
@@ -1334,7 +1439,7 @@ class MainActivity : AppCompatActivity() {
             card.addView(row)
             dialog = AlertDialog.Builder(this).setView(card).create().apply {
                 styleDialogWindow(this, 0.24f)
-                runCatching { show() }
+                showAnimatedDialog(this, card)
             }
             return
         }
@@ -1369,7 +1474,7 @@ class MainActivity : AppCompatActivity() {
         })
         dialog = AlertDialog.Builder(this).setView(card).create().apply {
             styleDialogWindow(this, 0.24f)
-            runCatching { show() }
+            showAnimatedDialog(this, card)
         }
     }
 
@@ -1474,7 +1579,9 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor(DOOM_SUBTEXT))
                 setPadding(0, dp(4f), 0, 0)
             })
+            attachPressAnimation(emptyCard)
             container.addView(emptyCard)
+            animateListStagger(container)
             return
         }
 
@@ -1504,6 +1611,7 @@ class MainActivity : AppCompatActivity() {
                     } else openFolderFullScreen(folder, videos)
                 }
             }
+            attachPressAnimation(row)
             val prefix = when {
                 selectionMode && isSelected -> "☑ "
                 selectionMode -> "☐ "
@@ -1518,6 +1626,7 @@ class MainActivity : AppCompatActivity() {
             })
             container.addView(row)
         }
+        animateListStagger(container)
     }
 
     private fun formatDuration(ms: Long): String {
@@ -1577,7 +1686,11 @@ class MainActivity : AppCompatActivity() {
             if (finalBmp != null) thumbCache.put(key, finalBmp)
             mainHandler.post {
                 if (target.tag == key) {
-                    if (finalBmp != null) target.setImageBitmap(finalBmp)
+                    if (finalBmp != null) {
+                        target.alpha = 0f
+                        target.setImageBitmap(finalBmp)
+                        target.animate().alpha(1f).setDuration(180L).start()
+                    }
                     if (resolvedDuration > 0L) durationView.text = formatDuration(resolvedDuration)
                 }
             }
@@ -1587,7 +1700,7 @@ class MainActivity : AppCompatActivity() {
     private fun openFolderFullScreen(folder: String, videos: List<VideoItem>) {
         if (videos.isEmpty()) return
         val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
-        closeFolderFullScreen()
+        closeFolderFullScreenImmediate()
 
         activeFolderName = folder
 
@@ -1619,6 +1732,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(12f) }
             setOnClickListener { closeFolderFullScreen() }
         }
+        attachPressAnimation(folderPill)
         screen.addView(folderPill)
 
         val scroll = ScrollView(this).apply {
@@ -1710,6 +1824,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
                 setOnClickListener { openVideosInPlayer(folder, videos, idx) }
             }
+            attachPressAnimation(playBtn)
 
             card.setOnClickListener { openVideosInPlayer(folder, videos, idx) }
 
@@ -1730,30 +1845,54 @@ class MainActivity : AppCompatActivity() {
         }
         screen.bringToFront()
         fullScreenFolderView = screen
+
+        screen.alpha = 0f
+        screen.scaleX = 0.96f
+        screen.scaleY = 0.96f
+        screen.translationY = dp(24f).toFloat()
+        screen.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .withEndAction { animateListStagger(listBox) }
+            .start()
     }
 
-    private fun closeFolderFullScreen() {
+    private fun closeFolderFullScreenImmediate() {
         val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
-        fullScreenFolderView?.let { v -> root?.removeView(v) }
+        fullScreenFolderView?.let { v ->
+            v.animate().cancel()
+            root?.removeView(v)
+        }
         fullScreenFolderView = null
         activeFolderName = null
     }
 
-    private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
-        val safe = idx.coerceIn(0, videos.lastIndex)
-        val playerClass = runCatching {
-            Class.forName("com.kaveenthsara.zenoplayer.PlayerActivity")
-        }.getOrNull()
-
-        if (playerClass == null) {
-            startActivity(Intent(Intent.ACTION_VIEW, videos[safe].uri).apply {
-                setDataAndType(videos[safe].uri, "video/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            })
+    private fun closeFolderFullScreen() {
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
+        val view = fullScreenFolderView ?: run {
+            activeFolderName = null
             return
         }
+        fullScreenFolderView = null
+        activeFolderName = null
+        view.animate()
+            .alpha(0f)
+            .scaleX(0.96f)
+            .scaleY(0.96f)
+            .translationY(dp(18f).toFloat())
+            .setDuration(180L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction { root?.removeView(view) }
+            .start()
+    }
 
-        startActivity(Intent(this, playerClass).apply {
+    private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
+        val safe = idx.coerceIn(0, videos.lastIndex)
+        val intent = Intent(this, PlayerActivity::class.java).apply {
             data = videos[safe].uri
             putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
             putExtra("video_index", safe)
@@ -1761,7 +1900,10 @@ class MainActivity : AppCompatActivity() {
             putExtra("folder_name", folder)
             putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
             putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
-        })
+        }
+        startActivity(intent)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
