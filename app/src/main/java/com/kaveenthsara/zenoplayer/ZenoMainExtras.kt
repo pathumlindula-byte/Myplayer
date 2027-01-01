@@ -3,6 +3,7 @@ package com.kaveenthsara.zenoplayer
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -10,7 +11,6 @@ import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.text.InputType
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -19,7 +19,6 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -37,10 +36,8 @@ object ZenoMainExtras {
     private const val MAGIC_MID = "#1B6B3E"
     private const val STEEL = "#CBE5D6"
     private const val SUBTEXT = "#B6D6C4"
-    private const val WARN_TEXT = "#FFC2C2"
-    private const val OK_TEXT = "#9EFFC8"
 
-    fun prefs(context: Context) =
+    fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun currentLang(context: Context): String =
@@ -172,18 +169,15 @@ object ZenoMainExtras {
         }
     }
 
-    /**
-     * Status bar icons වලට overlap නොවී SCAN button එකේ වම් පැත්තේ header buttons දෙක තියයි.
-     */
     fun attachHeaderPillNextToScan(
         activity: Activity,
-        scanView: View?,
+        scanView: android.view.View?,
         onOpenSettings: () -> Unit,
         onToggleBattery: () -> Unit
     ): Pair<ImageButton?, ImageButton?> {
         val root = activity.window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
             ?: return null to null
-        root.findViewWithTag<View>("zeno_floating_actions")?.let { root.removeView(it) }
+        root.findViewWithTag<android.view.View>("zeno_floating_actions")?.let { root.removeView(it) }
 
         val btnSize = dp(activity, 40f)
         val gap = dp(activity, 8f)
