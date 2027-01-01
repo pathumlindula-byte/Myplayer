@@ -62,6 +62,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         runCatching { setContentView(R.layout.activity_main) }
 
+        applyRootStatusBarPadding()
+
         btnScan = findViewById(resources.getIdentifier("btnScan", "id", packageName))
             ?: findViewById(resources.getIdentifier("btn_scan", "id", packageName))
 
@@ -76,11 +78,29 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyRootStatusBarPadding()
         attachHeaderPillNextToScan()
         applyHeaderButtonStyles()
         if (isBatterySaverEnabled(this)) {
             applyPowerSavingBrightness(this, true)
         }
+    }
+
+    private fun applyRootStatusBarPadding() {
+        val content = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
+        val child = content.getChildAt(0) ?: return
+        val baseTop = child.tag as? Int ?: child.paddingTop.also { child.tag = it }
+        ViewCompat.setOnApplyWindowInsetsListener(child) { v, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+            v.setPadding(
+                v.paddingLeft,
+                baseTop + sysBars.top + dp(this, 6f),
+                v.paddingRight,
+                v.paddingBottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(child)
     }
 
     private fun ensureMediaPermissionAndLoad() {
@@ -126,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content) ?: return
         root.findViewWithTag<View>("zeno_floating_actions")?.let { root.removeView(it) }
 
-        val btnSize = dp(this, 40f)
+        val btnSize = dp(this, 36f)
         val gap = dp(this, 8f)
         val gearRes = resolveGearIconRes(this)
 
@@ -136,8 +156,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = FrameLayout.LayoutParams((btnSize * 2) + gap, btnSize).apply {
                 gravity = Gravity.TOP or Gravity.END
-                topMargin = dp(this@MainActivity, 68f)
-                marginEnd = dp(this@MainActivity, 12f)
+                topMargin = dp(this@MainActivity, 44f)
+                marginEnd = dp(this@MainActivity, 124f)
             }
         }
 
@@ -178,13 +198,17 @@ class MainActivity : AppCompatActivity() {
             val statusBarH = ViewCompat.getRootWindowInsets(root)
                 ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: dp(this, 28f)
 
-            val desiredTop = (scanLoc[1] - rootLoc[1]) + ((target.height - btnSize) / 2)
-            val safeTop = desiredTop.coerceAtLeast(statusBarH + dp(this, 8f))
-            val rightOfScan = ((rootLoc[0] + root.width) - scanLoc[0] + gap).coerceAtLeast(dp(this, 12f))
+            val scanTop = (scanLoc[1] - rootLoc[1]).coerceAtLeast(statusBarH + dp(this, 4f))
+            val centeredTop = scanTop + ((target.height - btnSize) / 2)
+            val pillWidth = (btnSize * 2) + gap
+            val scanLeftInRoot = scanLoc[0] - rootLoc[0]
+            val targetLeft = (scanLeftInRoot - pillWidth - gap).coerceAtLeast(dp(this, 8f))
 
             val lp = pill.layoutParams as? FrameLayout.LayoutParams ?: return@post
-            lp.topMargin = safeTop
-            lp.marginEnd = rightOfScan
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.leftMargin = targetLeft
+            lp.topMargin = centeredTop
+            lp.marginEnd = 0
             pill.layoutParams = lp
             pill.bringToFront()
         }
