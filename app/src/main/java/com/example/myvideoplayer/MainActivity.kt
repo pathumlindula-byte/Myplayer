@@ -2028,7 +2028,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
         val safe = idx.coerceIn(0, videos.lastIndex)
-        val intent = Intent(this, PlayerActivity::class.java).apply {
+        val intent = Intent().apply {
+            setClassName(packageName, "com.kaveenthsara.zenoplayer.PlayerActivity")
             data = videos[safe].uri
             putExtra("video_uri", videos[safe].uri.toString())
             putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
@@ -2050,4 +2051,3 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
 }
-
