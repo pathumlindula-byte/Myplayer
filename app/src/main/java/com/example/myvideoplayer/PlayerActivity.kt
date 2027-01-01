@@ -310,7 +310,9 @@ class PlayerActivity : AppCompatActivity() {
             ?.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
             .orEmpty()
 
-        val primaryUri = intent?.data ?: intent?.getStringExtra("video_uri")?.let(Uri::parse)
+        val primaryUri = intent?.data ?: intent?.getStringExtra("video_uri")?.let {
+            runCatching { Uri.parse(it) }.getOrNull()
+        }
         playlistUris = when {
             extrasList.isNotEmpty() -> extrasList
             primaryUri != null -> listOf(primaryUri)
@@ -1022,9 +1024,10 @@ class PlayerActivity : AppCompatActivity() {
                 if (activeUri != null) {
                     vv.setVideoURI(activeUri)
                     vv.setOnPreparedListener { mp ->
-                        if (startPositionMs > 0L) mp.seekTo(startPositionMs.toInt())
-                        seekBar.max = mp.duration.coerceAtLeast(0)
-                        tvTotalTime.text = formatTime(mp.duration.coerceAtLeast(0).toLong())
+                        if (startPositionMs > 0L) mp.seekTo(startPositionMs.toInt().coerceAtMost(mp.duration.coerceAtLeast(0)))
+                        val dur = mp.duration.coerceAtLeast(0)
+                        seekBar.max = dur
+                        tvTotalTime.text = formatTime(dur.toLong())
                         if (playWhenReady) mp.start()
                         applyTopCircleStyles()
                     }
@@ -1255,7 +1258,7 @@ class PlayerActivity : AppCompatActivity() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     val duration = player.duration.coerceAtLeast(0L)
-                    seekBar.max = duration.toInt()
+                    seekBar.max = duration.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                     tvTotalTime.text = formatTime(duration)
                     if (customAspectIndex > 0) {
                         applyCustomAspectRatio()
@@ -1747,7 +1750,7 @@ class PlayerActivity : AppCompatActivity() {
     private fun updateProgress() {
         if (isSeeking) return
         val pos = currentPositionMs().coerceAtLeast(0L)
-        seekBar.progress = pos.toInt()
+        seekBar.progress = pos.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         tvCurrentTime.text = formatTime(pos)
     }
 
