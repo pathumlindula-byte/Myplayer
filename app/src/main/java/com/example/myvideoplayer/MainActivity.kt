@@ -24,6 +24,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
@@ -129,6 +130,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { applyHeaderButtonStyles() }
         runCatching { attachHeaderPressAnimations() }
         runCatching { applyAppLanguage(currentLang()) }
+        runCatching { applyPowerSavingBrightness(extrasPrefs.getBoolean("battery_saver_enabled", false)) }
         runCatching { animateRootEntrance() }
 
         if (!extrasPrefs.getBoolean("language_selected", false)) {
@@ -141,6 +143,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         runCatching { applyHeaderButtonStyles() }
+        runCatching { applyPowerSavingBrightness(extrasPrefs.getBoolean("battery_saver_enabled", false)) }
         window?.decorView?.findViewWithTag<View>("zeno_floating_actions")?.bringToFront()
         pinActionBar?.let { if (it.visibility == View.VISIBLE) it.bringToFront() }
         fullScreenFolderView?.bringToFront()
@@ -286,7 +289,7 @@ class MainActivity : AppCompatActivity() {
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
             setDimAmount(dim)
-            clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
         }
     }
 
@@ -400,6 +403,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun savePinnedSet(set: Set<String>) {
         extrasPrefs.edit().putStringSet("pinned_folders", set.toSet()).apply()
+    }
+
+    private fun pinnedVideosSet(): MutableSet<String> =
+        extrasPrefs.getStringSet("pinned_videos", emptySet())?.toMutableSet() ?: mutableSetOf()
+
+    private fun savePinnedVideosSet(set: Set<String>) {
+        extrasPrefs.edit().putStringSet("pinned_videos", set.toSet()).apply()
     }
 
     private fun makeGlass25DDrawable(active: Boolean): LayerDrawable {
@@ -674,28 +684,26 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val rootLocation = IntArray(2)
-        val scanLocation = IntArray(2)
-        root.getLocationOnScreen(rootLocation)
-        btnScan?.getLocationOnScreen(scanLocation)
-        val scanHeight = btnScan?.height?.takeIf { it > 0 } ?: dp(42f)
-        val scanWidth = btnScan?.width?.takeIf { it > 0 } ?: dp(84f)
-        val topOffset = if (scanLocation[1] > 0) {
-            (scanLocation[1] - rootLocation[1]) + ((scanHeight - dp(42f)) / 2)
-        } else {
-            dp(54f)
-        }
+        val scanView = btnScan ?: return
+        val rootLoc = IntArray(2)
+        val scanLoc = IntArray(2)
+        root.getLocationOnScreen(rootLoc)
+        scanView.getLocationOnScreen(scanLoc)
+
+        val btnSize = dp(42f)
+        val gap = dp(8f)
+        val pillWidth = (btnSize * 2) + gap
+        val scanHeight = scanView.height.takeIf { it > 0 } ?: btnSize
+        val topOffset = ((scanLoc[1] - rootLoc[1]) + (scanHeight - btnSize) / 2).coerceAtLeast(dp(12f))
+        val rightOffset = ((rootLoc[0] + root.width) - scanLoc[0] + gap).coerceAtLeast(dp(12f))
 
         val pill = LinearLayout(this).apply {
             tag = "zeno_floating_actions"
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
+            layoutParams = FrameLayout.LayoutParams(pillWidth, btnSize).apply {
                 gravity = Gravity.TOP or Gravity.END
-                setMargins(0, topOffset.coerceAtLeast(dp(12f)), scanWidth + dp(22f), 0)
+                setMargins(0, topOffset, rightOffset, 0)
             }
         }
 
@@ -704,7 +712,7 @@ class MainActivity : AppCompatActivity() {
             setColorFilter(Color.parseColor(DOOM_STEEL))
             contentDescription = "Settings"
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { marginEnd = dp(8f) }
+            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize).apply { marginEnd = gap }
             setOnClickListener { showZenoSettingsDialog() }
         }
         val batteryBtn = ImageButton(this).apply {
@@ -712,7 +720,7 @@ class MainActivity : AppCompatActivity() {
             setColorFilter(Color.parseColor(DOOM_STEEL))
             contentDescription = "Battery Saver"
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f))
+            layoutParams = LinearLayout.LayoutParams(btnSize, btnSize)
             setOnClickListener { toggleBatterySaver() }
         }
 
@@ -888,9 +896,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyPowerSavingBrightness(enabled: Boolean) {
+        val lp = window.attributes
+        lp.screenBrightness = if (enabled) {
+            0.15f
+        } else {
+            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        window.attributes = lp
+    }
+
     private fun toggleBatterySaver() {
         val next = !extrasPrefs.getBoolean("battery_saver_enabled", false)
         extrasPrefs.edit().putBoolean("battery_saver_enabled", next).apply()
+        applyPowerSavingBrightness(next)
         applyHeaderButtonStyles()
         Toast.makeText(
             this,
@@ -1140,8 +1159,8 @@ class MainActivity : AppCompatActivity() {
                 true
             ),
             FeatureStatusItem(
-                "Folder-Only Pinning",
-                tr("Active via long-press selection bar", "Long-press කර pin/unpin කළ හැක"),
+                "Folder & Video Pinning",
+                tr("Long-press folders or videos to pin/unpin", "ෆෝල්ඩර හෝ වීඩියෝ long-press කර pin කරන්න"),
                 true
             ),
             FeatureStatusItem(
@@ -1521,7 +1540,8 @@ class MainActivity : AppCompatActivity() {
             appendLine("Sound Boost: ${extrasPrefs.getInt("sound_boost_percent", 100)}%")
             appendLine("Battery Saver: ${extrasPrefs.getBoolean("battery_saver_enabled", false)}")
             appendLine("Folders: ${cachedFolders.size}")
-            appendLine("Pinned: ${pinnedSet().joinToString()}")
+            appendLine("Pinned folders: ${pinnedSet().joinToString()}")
+            appendLine("Pinned videos: ${pinnedVideosSet().size}")
         }
         file.writeText(content)
         return file
@@ -1840,6 +1860,13 @@ class MainActivity : AppCompatActivity() {
 
         activeFolderName = folder
 
+        val pinnedVideos = pinnedVideosSet()
+        val orderedVideos = videos.sortedWith { a, b ->
+            val ap = a.uri.toString() in pinnedVideos
+            val bp = b.uri.toString() in pinnedVideos
+            if (ap != bp) (if (ap) -1 else 1) else 0
+        }
+
         val screen = LinearLayout(this).apply {
             tag = "zeno_fullscreen_folder"
             orientation = LinearLayout.VERTICAL
@@ -1854,7 +1881,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val folderPill = Button(this).apply {
-            text = "←  ${folder.uppercase(Locale.US)} (${videos.size})"
+            text = "←  ${folder.uppercase(Locale.US)} (${orderedVideos.size})"
             textSize = 14f
             setTextColor(Color.WHITE)
             clearTint(this)
@@ -1882,12 +1909,15 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
         }
 
-        videos.forEachIndexed { idx, video ->
+        orderedVideos.forEachIndexed { idx, video ->
+            val videoKey = video.uri.toString()
+            val isVideoPinned = videoKey in pinnedVideos
+
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12f), dp(12f), dp(14f), dp(12f))
-                background = makeSquircleDrawable(active = false)
+                background = makeSquircleDrawable(active = isVideoPinned)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1932,7 +1962,7 @@ class MainActivity : AppCompatActivity() {
             thumbFrame.addView(durationBadge)
 
             val titleTv = TextView(this).apply {
-                text = video.fileName
+                text = if (isVideoPinned) "📌 ${video.fileName}" else video.fileName
                 textSize = 13.5f
                 ellipsize = TextUtils.TruncateAt.END
                 setTextColor(Color.WHITE)
@@ -1958,11 +1988,30 @@ class MainActivity : AppCompatActivity() {
                 minWidth = 0
                 minimumWidth = 0
                 setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
-                setOnClickListener { openVideosInPlayer(folder, videos, idx) }
+                setOnClickListener { openVideosInPlayer(folder, orderedVideos, idx) }
             }
             attachPressAnimation(playBtn)
 
-            card.setOnClickListener { openVideosInPlayer(folder, videos, idx) }
+            card.setOnClickListener { openVideosInPlayer(folder, orderedVideos, idx) }
+            card.setOnLongClickListener {
+                animatePressSpring(card)
+                val set = pinnedVideosSet()
+                val nowPinned = if (videoKey in set) {
+                    set.remove(videoKey)
+                    false
+                } else {
+                    set.add(videoKey)
+                    true
+                }
+                savePinnedVideosSet(set)
+                Toast.makeText(
+                    this,
+                    if (nowPinned) tr("Video pinned", "වීඩියෝව Pin කළා") else tr("Video unpinned", "Pin ඉවත් කළා"),
+                    Toast.LENGTH_SHORT
+                ).show()
+                openFolderFullScreen(folder, videos)
+                true
+            }
 
             card.addView(thumbFrame)
             card.addView(titleTv)
@@ -2028,24 +2077,47 @@ class MainActivity : AppCompatActivity() {
 
     private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
         val safe = idx.coerceIn(0, videos.lastIndex)
-        val intent = Intent().apply {
-            setClassName(packageName, "com.kaveenthsara.zenoplayer.PlayerActivity")
-            data = videos[safe].uri
-            putExtra("video_uri", videos[safe].uri.toString())
-            putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
-            putExtra("video_index", safe)
-            putExtra("video_title", videos[safe].title)
-            putExtra("folder_name", folder)
-            putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
-            putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
-            putExtra("battery_saver_enabled", extrasPrefs.getBoolean("battery_saver_enabled", false))
+        val candidates = listOf(
+            "${packageName}.PlayerActivity",
+            "com.kaveenthsara.zenoplayer.PlayerActivity",
+            "com.example.myvideoplayer.PlayerActivity"
+        ).distinct()
+
+        val uri = videos[safe].uri
+        val playlist = ArrayList(videos.map { it.uri.toString() })
+
+        var launched = false
+        for (clsName in candidates) {
+            val intent = Intent().apply {
+                setClassName(packageName, clsName)
+                data = uri
+                putExtra("video_uri", uri.toString())
+                putStringArrayListExtra("playlist_uris", playlist)
+                putExtra("video_index", safe)
+                putExtra("video_title", videos[safe].title)
+                putExtra("folder_name", folder)
+                putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
+                putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
+                putExtra("battery_saver_enabled", extrasPrefs.getBoolean("battery_saver_enabled", false))
+            }
+            val ok = runCatching {
+                startActivity(intent)
+                @Suppress("DEPRECATION")
+                overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                true
+            }.getOrDefault(false)
+            if (ok) {
+                launched = true
+                break
+            }
         }
-        runCatching {
-            startActivity(intent)
-            @Suppress("DEPRECATION")
-            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        }.onFailure {
-            Toast.makeText(this, tr("Unable to open player", "Player විවෘත කළ නොහැක"), Toast.LENGTH_SHORT).show()
+
+        if (!launched) {
+            Toast.makeText(
+                this,
+                tr("PlayerActivity not found", "PlayerActivity හමු නොවීය"),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
