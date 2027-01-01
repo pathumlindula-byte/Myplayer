@@ -156,8 +156,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = FrameLayout.LayoutParams((btnSize * 2) + gap, btnSize).apply {
                 gravity = Gravity.TOP or Gravity.END
-                topMargin = dp(this@MainActivity, 44f)
-                marginEnd = dp(this@MainActivity, 124f)
+                topMargin = dp(this@MainActivity, 96f)
+                marginEnd = dp(this@MainActivity, 14f)
             }
         }
 
@@ -195,20 +195,11 @@ class MainActivity : AppCompatActivity() {
             root.getLocationOnScreen(rootLoc)
             target.getLocationOnScreen(scanLoc)
 
-            val statusBarH = ViewCompat.getRootWindowInsets(root)
-                ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: dp(this, 28f)
-
-            val scanTop = (scanLoc[1] - rootLoc[1]).coerceAtLeast(statusBarH + dp(this, 4f))
-            val centeredTop = scanTop + ((target.height - btnSize) / 2)
-            val pillWidth = (btnSize * 2) + gap
-            val scanLeftInRoot = scanLoc[0] - rootLoc[0]
-            val targetLeft = (scanLeftInRoot - pillWidth - gap).coerceAtLeast(dp(this, 8f))
-
             val lp = pill.layoutParams as? FrameLayout.LayoutParams ?: return@post
-            lp.gravity = Gravity.TOP or Gravity.START
-            lp.leftMargin = targetLeft
-            lp.topMargin = centeredTop
-            lp.marginEnd = 0
+            lp.gravity = Gravity.TOP or Gravity.END
+            lp.leftMargin = 0
+            lp.topMargin = (scanLoc[1] - rootLoc[1]) + target.height + dp(this, 8f)
+            lp.marginEnd = ((rootLoc[0] + root.width) - (scanLoc[0] + target.width)).coerceAtLeast(dp(this, 12f))
             pill.layoutParams = lp
             pill.bringToFront()
         }
