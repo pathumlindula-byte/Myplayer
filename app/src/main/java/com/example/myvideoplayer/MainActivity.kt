@@ -1929,4 +1929,125 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             thumbFrame.addView(thumbView)
-            thumb
+            thumbFrame.addView(durationBadge)
+
+            val titleTv = TextView(this).apply {
+                text = video.fileName
+                textSize = 13.5f
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    breakStrategy = LineBreaker.BREAK_STRATEGY_SIMPLE
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                ).apply {
+                    marginStart = dp(12f)
+                    marginEnd = dp(10f)
+                }
+            }
+
+            val playBtn = Button(this).apply {
+                text = tr("PLAY", "ප්ලේ")
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                clearTint(this)
+                background = makeGlass25DDrawable(true)
+                minWidth = 0
+                minimumWidth = 0
+                setPadding(dp(16f), dp(8f), dp(16f), dp(8f))
+                setOnClickListener { openVideosInPlayer(folder, videos, idx) }
+            }
+            attachPressAnimation(playBtn)
+
+            card.setOnClickListener { openVideosInPlayer(folder, videos, idx) }
+
+            card.addView(thumbFrame)
+            card.addView(titleTv)
+            card.addView(playBtn)
+            listBox.addView(card)
+
+            loadVideoThumbnailAsync(video, thumbView, durationBadge)
+        }
+
+        scroll.addView(listBox)
+        screen.addView(scroll)
+
+        root.addView(screen)
+        window?.decorView?.findViewWithTag<View>("zeno_floating_actions")?.let { floating ->
+            root.bringChildToFront(floating)
+        }
+        screen.bringToFront()
+        fullScreenFolderView = screen
+
+        screen.alpha = 0f
+        screen.scaleX = 0.96f
+        screen.scaleY = 0.96f
+        screen.translationY = dp(24f).toFloat()
+        screen.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(240L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .withEndAction { animateListStagger(listBox) }
+            .start()
+    }
+
+    private fun closeFolderFullScreenImmediate() {
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
+        fullScreenFolderView?.let { v ->
+            v.animate().cancel()
+            root?.removeView(v)
+        }
+        fullScreenFolderView = null
+        activeFolderName = null
+    }
+
+    private fun closeFolderFullScreen() {
+        val root = window?.decorView?.findViewById<ViewGroup>(android.R.id.content)
+        val view = fullScreenFolderView ?: run {
+            activeFolderName = null
+            return
+        }
+        fullScreenFolderView = null
+        activeFolderName = null
+        view.animate()
+            .alpha(0f)
+            .scaleX(0.96f)
+            .scaleY(0.96f)
+            .translationY(dp(18f).toFloat())
+            .setDuration(180L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
+            .withEndAction { root?.removeView(view) }
+            .start()
+    }
+
+    private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
+        val safe = idx.coerceIn(0, videos.lastIndex)
+        val intent = Intent(this, PlayerActivity::class.java).apply {
+            data = videos[safe].uri
+            putExtra("video_uri", videos[safe].uri.toString())
+            putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
+            putExtra("video_index", safe)
+            putExtra("video_title", videos[safe].title)
+            putExtra("folder_name", folder)
+            putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
+            putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
+            putExtra("battery_saver_enabled", extrasPrefs.getBoolean("battery_saver_enabled", false))
+        }
+        runCatching {
+            startActivity(intent)
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }.onFailure {
+            Toast.makeText(this, tr("Unable to open player", "Player විවෘත කළ නොහැක"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
+}
+
