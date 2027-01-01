@@ -1,4 +1,4 @@
-package com.kaveenthsara.zenoplayer
+package com.example.myvideoplayer
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -60,6 +60,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.kaveenthsara.zenoplayer.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
