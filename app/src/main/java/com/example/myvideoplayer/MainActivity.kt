@@ -1892,7 +1892,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun openVideosInPlayer(folder: String, videos: List<VideoItem>, idx: Int) {
         val safe = idx.coerceIn(0, videos.lastIndex)
-        val intent = Intent(this, PlayerActivity::class.java).apply {
+        val candidates = listOf(
+            "com.kaveenthsara.zenoplayer.PlayerActivity",
+            "com.example.zenoplayer.PlayerActivity",
+            "$packageName.PlayerActivity"
+        )
+        val targetClass = candidates.firstNotNullOfOrNull { clsName ->
+            runCatching { Class.forName(clsName) }.getOrNull()
+        }
+
+        val intent = if (targetClass != null) {
+            Intent(this, targetClass)
+        } else {
+            Intent(Intent.ACTION_VIEW).apply { setDataAndType(videos[safe].uri, "video/*") }
+        }.apply {
             data = videos[safe].uri
             putStringArrayListExtra("playlist_uris", ArrayList(videos.map { it.uri.toString() }))
             putExtra("video_index", safe)
@@ -1901,9 +1914,13 @@ class MainActivity : AppCompatActivity() {
             putExtra("engine_mode", extrasPrefs.getString("engine_mode", "MEDIA3"))
             putExtra("sound_boost_percent", extrasPrefs.getInt("sound_boost_percent", 100))
         }
-        startActivity(intent)
-        @Suppress("DEPRECATION")
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        runCatching {
+            startActivity(intent)
+            @Suppress("DEPRECATION")
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        }.onFailure {
+            Toast.makeText(this, tr("Unable to open player", "Player විවෘත කළ නොහැක"), Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
