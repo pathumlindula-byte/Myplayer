@@ -1,4 +1,4 @@
-package com.example.myvideoplayer
+package com.kaveenthsara.zenoplayer
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -60,7 +60,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.kaveenthsara.zenoplayer.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -122,6 +121,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var btnToggleExtras: Button
     private lateinit var btnSoundBoost: Button
     private lateinit var btnAspectRatio: Button
+    private var audioCircleBtn: Button? = null
+    private var rotateCircleBtn: Button? = null
 
     private var exoPlayer: ExoPlayer? = null
     private var systemVideoView: VideoView? = null
@@ -522,11 +523,11 @@ class PlayerActivity : AppCompatActivity() {
             scheduleHideControls()
         }
 
-        val audioCircle = makeTopCircleButton(null) {
+        audioCircleBtn = makeTopCircleButton(null) {
             btnAudio.performClick()
         }
 
-        val rotateCircle = makeTopCircleButton(null) {
+        rotateCircleBtn = makeTopCircleButton(null) {
             btnRotate.performClick()
         }
 
@@ -547,8 +548,8 @@ class PlayerActivity : AppCompatActivity() {
         extraBar.addView(btnSoundBoost)
         extraBar.addView(speedBtn)
         extraBar.addView(btnAspectRatio)
-        extraBar.addView(audioCircle)
-        extraBar.addView(rotateCircle)
+        audioCircleBtn?.let { extraBar.addView(it) }
+        rotateCircleBtn?.let { extraBar.addView(it) }
         extraBar.addView(btnToggleExtras)
 
         extraScroll.addView(extraBar)
@@ -581,8 +582,8 @@ class PlayerActivity : AppCompatActivity() {
             btnSoundBoost,
             speedBtn,
             btnAspectRatio,
-            extraBar.getChildAt(3) as? Button,
-            extraBar.getChildAt(4) as? Button,
+            audioCircleBtn,
+            rotateCircleBtn,
             btnToggleExtras
         )
         circles.forEach { b ->
@@ -705,12 +706,8 @@ class PlayerActivity : AppCompatActivity() {
 
         btnSoundBoost.setCompoundDrawablesWithIntrinsicBounds(makeMxVectorIcon("eq", 22f), null, null, null)
         btnAspectRatio.setCompoundDrawablesWithIntrinsicBounds(makeMxVectorIcon("crop", 22f), null, null, null)
-        (extraBar.getChildAt(3) as? Button)?.setCompoundDrawablesWithIntrinsicBounds(
-            makeMxVectorIcon("headphones", 22f), null, null, null
-        )
-        (extraBar.getChildAt(4) as? Button)?.setCompoundDrawablesWithIntrinsicBounds(
-            makeMxVectorIcon("rotate", 22f), null, null, null
-        )
+        audioCircleBtn?.setCompoundDrawablesWithIntrinsicBounds(makeMxVectorIcon("headphones", 22f), null, null, null)
+        rotateCircleBtn?.setCompoundDrawablesWithIntrinsicBounds(makeMxVectorIcon("rotate", 22f), null, null, null)
     }
 
     private fun animatePressSpring(view: View) {
@@ -987,8 +984,8 @@ class PlayerActivity : AppCompatActivity() {
 
         return regex.replace(srt) { match ->
             val (h1, m1, s1, ms1, h2, m2, s2, ms2) = match.destructured
-            val start = toMs(h1, m1, s1, ms1) + offsetMs
-            val end = toMs(h2, m2, s2, ms2) + offsetMs
+            val start = (toMs(h1, m1, s1, ms1) + offsetMs).coerceAtLeast(0L)
+            val end = (toMs(h2, m2, s2, ms2) + offsetMs).coerceAtLeast(start + 250L)
             "${fmt(start)} --> ${fmt(end)}"
         }
     }
@@ -1716,74 +1713,4 @@ class PlayerActivity : AppCompatActivity() {
         val dimBg = ColorStateList.valueOf(Color.parseColor("#3359FFAE"))
 
         btnHw.backgroundTintList = if (isHw) activeBg else dimBg
-        btnSw.backgroundTintList = if (!isHw) activeBg else dimBg
-
-        btnHw.setTextColor(if (isHw) Color.BLACK else Color.parseColor("#59FFAE"))
-        btnSw.setTextColor(if (!isHw) Color.BLACK else Color.parseColor("#59FFAE"))
-    }
-
-    private fun toggleControls() {
-        setControlsVisible(!controlsVisible)
-    }
-
-    private fun setControlsVisible(visible: Boolean) {
-        controlsVisible = visible
-        animateControlsVisibility(visible)
-        hideControlsHandler.removeCallbacks(hideControlsRunnable)
-        if (visible && !isLocked) {
-            scheduleHideControls()
-        }
-    }
-
-    private fun scheduleHideControls() {
-        hideControlsHandler.removeCallbacks(hideControlsRunnable)
-        if (!isLocked) {
-            hideControlsHandler.postDelayed(hideControlsRunnable, 4000L)
-        }
-    }
-
-    private fun showCenterFeedback(message: String) {
-        animateFeedbackPop(message)
-    }
-
-    private fun updateProgress() {
-        if (isSeeking) return
-        val pos = currentPositionMs().coerceAtLeast(0L)
-        seekBar.progress = pos.toInt()
-        tvCurrentTime.text = formatTime(pos)
-    }
-
-    private fun formatTime(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val min = totalSec / 60L
-        val sec = totalSec % 60L
-        return String.format(Locale.US, "%02d:%02d", min, sec)
-    }
-
-    private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, playerRoot).let { controller ->
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
-    }
-
-    override fun onPause() {
-        super.onPause()
-        saveResumePosition(currentMediaId(), activeEngine, currentPositionMs())
-        exoPlayer?.pause()
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        hideControlsHandler.removeCallbacks(hideControlsRunnable)
-        progressHandler.removeCallbacks(progressRunnable)
-        feedbackHandler.removeCallbacks(hideFeedbackRunnable)
-        unlockBtnHandler.removeCallbacks(hideUnlockBtnRunnable)
-        releaseAllEngines()
-        systemVideoView = null
-    }
-
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
-}
+        btnSw.backgroundTintList = if (!is
